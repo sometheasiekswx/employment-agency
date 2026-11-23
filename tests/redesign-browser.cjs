@@ -491,11 +491,21 @@ async function checkResizePaint(page) {
       await departingView.dispose();
     }
 
+    if (hasWebGL) await page.clock.pauseAt(await page.evaluate(() => Date.now() + 300));
     await history.click();
     await page.waitForURL(url + "/history/");
-    if (hasWebGL) await activeRoutes.waitFor({ state: "attached" });
+    if (hasWebGL) {
+      await activeRoutes.waitFor({ state: "attached" });
+      await page.clock.runFor(112);
+    }
     await opportunities.click();
     await page.waitForURL(url + "/discover/");
+    if (hasWebGL) {
+      // Retarget in flight and drop a second of frames, as when the tab or renderer stalls.
+      await page.clock.fastForward(1200);
+      await page.clock.runFor(1800);
+      await page.clock.resume();
+    }
     await activeRoutes.waitFor({ state: "detached" });
     if (hasWebGL) {
       await navigation.and(page.locator("[data-gooey-rendering]")).waitFor();

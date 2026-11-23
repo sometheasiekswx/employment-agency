@@ -506,15 +506,18 @@ export function createGooeyEngine(
         plan(drop, drop.index, now, true);
       }
       if (drop.state === 'flying') {
+        const t = clamp01((now - (drop.start ?? now)) / 1000 / (drop.duration ?? 1));
         drop.emerged = Math.min(1, drop.emerged + dt / emergeTime);
         const source = pills.get(drop.source);
         if (source && drop.given < drop.mass) {
-          const step = Math.min(drop.mass * (dt / emergeTime), drop.mass - drop.given);
+          // Flight uses elapsed time. A skipped frame can reach the destination before
+          // the capped simulation step has finished withdrawing the reserved mass.
+          const remaining = drop.mass - drop.given;
+          const step = t >= 1 ? remaining : Math.min(drop.mass * (dt / emergeTime), remaining);
           source.mass = Math.max(0, source.mass - step);
           source.outgoing = Math.max(0, source.outgoing - step);
           drop.given += step;
         }
-        const t = clamp01((now - (drop.start ?? now)) / 1000 / (drop.duration ?? 1));
         const eased = travelEase(t);
         const [x0, y0, x1, y1, x2, y2, x3, y3] = drop.path ?? [
           drop.x,
