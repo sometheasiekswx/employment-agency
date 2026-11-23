@@ -51,12 +51,15 @@ Use the shared scraper first:
   the employer and link that board. Retain all returned `job_ids`.
 - For other public careers URLs, feeds, sitemaps and job PDFs, call
   `discovery-start` with
-  `{"profile_id":"PROFILE_ID","research_id":"RESEARCH_ID","urls":["https://employer.example/careers"],"source_ids":[],"firecrawl":false}`.
+  `{"profile_id":"PROFILE_ID","research_id":"RESEARCH_ID","urls":["https://employer.example/careers"],"source_ids":[]}`.
   Poll `discovery-status` with `{"id":"DISCOVERY_RUN_ID"}` until it finishes.
   The discovery run ID is different from the research task ID. Retain every
   `sources[].job_ids`, not just ranked results. The CLI waits for completion.
-  Firecrawl is optional and requires configuration and authorization for its
-  use. The prompt does not enable a paid service.
+  String reads public pages and sitemaps using verified trial funds or its
+  keyless daily allowance. Signed-in reads require confirmation that automatic
+  top-up is off. After confirmed exhaustion, the app can use up to
+  two Firecrawl pages per run. Set `"firecrawl":false` to disable that fallback.
+  Feed APIs, original PDFs and logo files use their dedicated readers.
 
 The app records source outcomes and the exact imported listing content against
 the research task. A later listing change requires another check. Timeouts,

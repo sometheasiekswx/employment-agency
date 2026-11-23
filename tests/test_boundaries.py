@@ -2,6 +2,7 @@ import unittest
 import json
 import tempfile
 import io
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 from employment_agency import imports, sources, providers, documents, matching
@@ -31,13 +32,20 @@ class Boundaries(unittest.TestCase):
             )
             + "</script>"
         )
-        with patch(
-            "employment_agency.sources.get",
-            return_value=(html, "https://example.test/job"),
-        ):
-            j = sources.url_job("https://example.test/job")
-            self.assertEqual(j["location"], "Toronto")
-            self.assertEqual(j["closes"], "2099-12-31")
+        # A single URL import keeps the first complete posting and the destination
+        # URL, including when the page publishes several postings without permalinks.
+        html += html.replace("Engineer", "Designer")
+        final = "https://example.test/jobs/123"
+        headers = Message()
+        headers["Content-Type"] = "text/html"
+        with patch("employment_agency.discovery_fetch.Fetch.allows"), patch.object(sources, "public_addresses"), \
+                patch("employment_agency.string_access.StringAccess.fetch",
+                      return_value=("string-keyless", (html.encode(), final, headers))) as provider:
+            job = sources.url_job("https://example.test/job")
+        self.assertEqual(provider.call_count, 1)
+        self.assertEqual((job["title"], job["employer"], job["url"]), ("Engineer", "Example", final))
+        self.assertEqual(job["location"], "Toronto")
+        self.assertEqual(job["closes"], "2099-12-31")
 
     def test_pdf_docx_import_and_unicode_failure(self):
         from docx import Document

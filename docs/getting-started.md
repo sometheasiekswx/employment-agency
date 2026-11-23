@@ -38,7 +38,7 @@ Choose the route that matches the information you have:
 | Advert text, a blocked site or an unsupported listing | **Paste an advert or add details manually**. Preserve the source URL and leave unknown details unknown. |
 | An external coding agent researching companies | Follow the [agent workflow and Codex gate](agents.md#enable-the-codex-job-research-gate), including the cooldown lookup before each search. |
 
-The app searches supplied sources, not the whole web. Some sites require login, JavaScript or manual review. Optional browser rendering and Firecrawl are described in [local discovery](running-locally.md#find-new-jobs); routine imports and drafts do not require either.
+The app searches the sources you supply. String reads public pages and can render JavaScript. When its free allowance is exhausted, Firecrawl can check up to two pages. Sources requiring sign-in or manual review appear in the search results with their status. [Local discovery](running-locally.md#find-new-jobs)
 
 Open **Opportunities → Jobs** to compare imported roles by hiring employer. Where a verified logo is available, it appears in the company header and opened role details. Review the active profile match, source dates and any missing information. If the company's research includes two reviewed highlights for this profile, Jobs shows their fit reasons. Choose **Apply later** to move a role to **To apply**, subject to employer confirmation and the available company allowance. You can still open pending roles and view history during a cooldown.
 

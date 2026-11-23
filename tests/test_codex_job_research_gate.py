@@ -97,6 +97,11 @@ class JobResearchGate(unittest.TestCase):
             ("mcp__codex_apps__search_service_web_run", {"open": [{"ref_id": "fixture"}]}),
             ("mcp__browser__navigate", {"url": "https://example.test"}),
             ("mcp__playwright__browser_navigate", {"url": "https://example.test"}),
+            ("mcp__string__web_access_fetch", {"url": "https://example.test"}),
+            ("mcp__string__web_access_search", {"query": "fixture"}),
+            ("mcp__string_keyless__web_access_search", {"query": "fixture"}),
+            ("mcp__string-keyless__web_access_search", {"query": "fixture"}),
+            ("mcp__string__web_access_sitemap_create", {"url": "https://example.test"}),
         )
         for name, arguments in cases:
             with self.subTest(tool=name):

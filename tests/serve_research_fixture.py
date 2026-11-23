@@ -1,6 +1,7 @@
 """A real local app with controlled public-source boundaries and no employer traffic."""
 
 import argparse
+from email.message import Message
 from io import BytesIO
 import json
 from pathlib import Path
@@ -9,8 +10,9 @@ from unittest.mock import patch
 
 from PIL import Image
 
-from employment_agency import company_logo_assets, public_pages, sources, store
+from employment_agency import company_logo_assets, sources, store
 from employment_agency.discovery_fetch import Fetch
+from employment_agency.string_access import StringAccess
 from employment_agency.server import server
 from employment_agency.service import Service
 from employment_agency.workspaces import configure
@@ -27,7 +29,9 @@ def page(url, **kwargs):
                'description': 'Build Python services and integration tests.',
                'url': url + '/platform-engineer'}
     body = '<script type="application/ld+json">' + json.dumps(posting) + '</script>'
-    return 'http', public_pages.html_page(body, url)
+    headers = Message()
+    headers['Content-Type'] = 'text/html; charset=utf-8'
+    return 'string-keyless', (body.encode(), url, headers)
 
 
 def branding(url, names, deadline, **kwargs):
@@ -58,7 +62,8 @@ if __name__ == '__main__':
             if url != 'https://alpha.example.test/logo.png':
                 raise sources.SourceError('Unexpected fictional logo')
             return bitmap, url
-        with patch.object(Fetch, 'page', side_effect=page), \
+        with patch.object(StringAccess, 'fetch', side_effect=page), \
+                patch.object(Fetch, 'allows'), patch.object(sources, 'public_addresses'), \
                 patch('employment_agency.company_logo_pages.fetch', side_effect=branding), \
                 patch('employment_agency.company_logo_assets.retrieve', side_effect=retrieve):
             with server(service, args.port) as http:

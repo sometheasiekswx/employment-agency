@@ -201,11 +201,14 @@ def conflicts(s):
 
 class Service:
     def __init__(self, workspace):
+        from .discovery_fetch import ResponseCache
+
         self.w = workspace
         self.worker = None
         self.worker_lock = threading.Lock()
         self.delivery = None
         self.discovery = None
+        self.source_cache = ResponseCache()
         self.agent_execution = None
 
     def state(self):
@@ -656,7 +659,7 @@ class Service:
                 if any(job.get('url') == url and companies.discovery_status(state, job)['cooling']
                        for job in state['jobs']):
                     raise ValueError('Company is paused. The existing listing is still available in the workspace.')
-            fetched = sources.url_job(url)
+            fetched = sources.url_job(url, cache=self.source_cache)
             if self.w.database:
                 from . import company_logos
 

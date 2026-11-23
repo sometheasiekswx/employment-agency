@@ -3,17 +3,19 @@
 import http.client
 import json
 import os
+import re
 import sys
 import threading
 from collections import OrderedDict
 from pathlib import Path
 from time import monotonic
-from urllib.parse import urlunsplit
+from urllib.parse import parse_qsl, urlunsplit
 
 from lxml import etree
 from protego import Protego
 
-from . import job_feeds, public_pages, render_public_page, sources
+from . import job_feeds, public_pages, sources
+from .string_access import FreeAllowanceExhausted, StringAccess
 
 
 REQUEST_SECONDS = 6
@@ -105,8 +107,8 @@ def label_error(exc):
     if isinstance(exc, Deferred):
         return "deferred", str(exc)
     if isinstance(exc, sources.SourceError):
-        if exc.status == 402:
-            return "deferred", "Firecrawl credits are unavailable"
+        if exc.status == 429:
+            return "deferred", str(exc)
         if exc.status in (401, 403, 451) or "robots.txt" in str(exc) or "native search" in str(exc):
             return "blocked", str(exc)
         return "failed", str(exc)
@@ -114,16 +116,18 @@ def label_error(exc):
 
 
 class Fetch:
-    def __init__(self, cancelled, deadline, *, allow_firecrawl=False, force_browser=False, cache=None):
+    def __init__(self, cancelled, deadline, *, allow_firecrawl=False, force_browser=False, cache=None, single_listing=False):
         self.cancelled = cancelled
         self.deadline = deadline
         self.firecrawl_key = firecrawl_api_key() if allow_firecrawl else ""
+        self.allow_firecrawl = allow_firecrawl
         self.firecrawl_remaining = FIRECRAWL_LIMIT
-        self.force_browser = force_browser
+        self.force_browser = bool(force_browser)
+        self.single_listing = single_listing
         self.cache = cache if cache is not None else ResponseCache()
         self.lock = threading.Lock()
         self.robots = {}
-        self.browsers = threading.BoundedSemaphore(2)
+        self.string = StringAccess(cancelled, self.cache)
 
     def ensure_active(self):
         if self.cancelled.is_set():
@@ -233,20 +237,19 @@ class Fetch:
 
         return job_feeds.enrich(job, get_text)
 
-    def firecrawl(self, url):
+    def firecrawl(self, url, *, vacancy=None):
         self.ensure_active()
         self.allows(url)
         source = sources.public_url(url)
         sources.public_addresses(source.hostname)
         # Query strings occasionally contain access or reset tokens.
-        # The local HTTPS fetcher still accepts queries on public URLs.
         if source.query:
             raise sources.SourceError("Firecrawl fallback requires a public URL without a query string")
         if self.cache.blocked_until("api.firecrawl.dev"):
             raise Deferred("Firecrawl asked to retry later")
         with self.lock:
             if not self.firecrawl_key or not self.firecrawl_remaining:
-                raise sources.SourceError("Firecrawl fallback is unavailable or its per-search limit was reached")
+                raise Deferred("Firecrawl fallback is unavailable or its per-search limit was reached")
             self.firecrawl_remaining -= 1
         deadline = min(self.deadline, monotonic() + FIRECRAWL_SECONDS)
         timeout = int(sources.remaining(deadline) * 1000) - 500
@@ -254,6 +257,7 @@ class Fetch:
             raise TimeoutError("Firecrawl fallback timed out")
         body = json.dumps({
             "url": url, "formats": ["rawHtml", "markdown"], "timeout": timeout,
+            "parsers": [],  # Original documents are read locally. Disable per-page PDF parsing.
             "onlyMainContent": True, "maxAge": 0, "storeInCache": False, "proxy": "basic",
         }).encode()
         try:
@@ -267,6 +271,8 @@ class Fetch:
             if exc.status in (401, 402, 403, 429):
                 with self.lock:
                     self.firecrawl_remaining = 0
+            if exc.status == 402:
+                raise Deferred("Firecrawl credits are unavailable") from exc
             raise
         result = json.loads(response.body)
         data = result.get("data") or {}
@@ -278,76 +284,88 @@ class Fetch:
         if not public_pages.allowed_link(destination, url):
             raise sources.SourceError("Firecrawl returned a page outside the requested site")
         self.allows(destination)
+        content_type = (metadata.get("contentType") or "").partition(";")[0].strip().lower()
+        if content_type == "application/pdf" or public_pages.pdf_vacancy_url(destination):
+            context = vacancy if public_pages.same_site(destination, url) else None
+            return self.original_document(destination, context)
         html = data.get("rawHtml")
         if html:
-            page = public_pages.html_page(html, destination)
+            if content_type in ("text/xml", "application/xml") or html.lstrip().startswith(
+                ("<?xml", "<urlset", "<sitemapindex")
+            ):
+                page = public_pages.sitemap_page(html.encode(), destination)
+            else:
+                page = public_pages.html_page(html, destination, single_listing=self.single_listing)
             if public_pages.challenge_page(page):
                 raise sources.SourceError("Source requires a manual access check", status=403)
-            return page
+            return "firecrawl", page
         markdown = data.get("markdown") or ""
         if not markdown.strip():
             raise sources.SourceError("Firecrawl did not return readable page content")
-        return {"url": destination, "title": str(metadata.get("title") or "")[:300],
-                "text": markdown[:public_pages.TEXT_LIMIT], "links": [], "jobs": []}
+        return "firecrawl", {"url": destination, "title": str(metadata.get("title") or "")[:300],
+                             "text": markdown[:public_pages.TEXT_LIMIT], "links": [], "jobs": []}
 
-    def page(self, url, *, allow_firecrawl=False, vacancy=None):
-        use_firecrawl = allow_firecrawl and bool(self.firecrawl_key)
-        try:
-            body, target, headers = self.bytes(url)
-        except (TimeoutError, ConnectionError, http.client.RemoteDisconnected, sources.SourceError) as exc:
-            if not use_firecrawl or (
-                isinstance(exc, sources.SourceError) and exc.status not in (500, 502, 503, 504)
-            ):
-                raise
-            # The provider independently rechecks access and the public address.
-            # Preserve the direct failure if the provider also could not retrieve content.
-            try:
-                return "firecrawl", self.fallback_page(url)
-            except FETCH_FAILURES as fallback_error:
-                raise exc from fallback_error
-        # A cross-site redirect may be legitimate, but its contents do not inherit
-        # the original employer's identity.
+    def original_document(self, url, vacancy):
+        body, target, headers = self.bytes(url)
         context = vacancy if vacancy and public_pages.same_site(target, url) else None
         page = public_pages.extract(body, target, headers, vacancy=context, pdf_timeout=min(5, self.ensure_active()))
+        return "http", page
+
+    def string_page(self, url, vacancy, render):
+        self.ensure_active()
+        self.allows(url)
+        source = require_public_site(url)
+        sources.public_addresses(source.hostname)
+        if source.query:
+            # Numeric listing identifiers and pagination are public. Opaque query values can carry credentials.
+            pairs = parse_qsl(source.query, keep_blank_values=True, strict_parsing=True, max_num_fields=10)
+            if not pairs or any(k.lower() not in {"id", "jobid", "job_id", "gh_jid", "reqid", "page", "offset"}
+                                or not re.fullmatch(r"[0-9]{1,16}", v) for k, v in pairs):
+                raise sources.SourceError("The page URL contains query parameters that cannot be shared with a scraper")
+        method, (body, final, headers) = self.string.fetch(
+            url, render=render, deadline=min(self.deadline, monotonic() + 22),
+        )
+        if not final:
+            # The MCP fetch envelope omits the final URL. Resolve only the headers locally before using its content.
+            final = sources.request(url, deadline=min(self.deadline, monotonic() + REQUEST_SECONDS),
+                                    allow_redirect=self.allows, headers_only=True).url
+        final = public_pages.clean_url(final)
+        if not public_pages.allowed_link(final, url):
+            raise sources.SourceError("String returned a page outside the requested site")
+        self.allows(final)
+        if headers.get_content_type() == "application/pdf" or body[:1024].lstrip().startswith(b"%PDF-"):
+            return self.original_document(final, vacancy if public_pages.same_site(final, url) else None)
+        page = public_pages.extract(body, final, headers, single_listing=self.single_listing)
         if public_pages.challenge_page(page):
             raise sources.SourceError("Source requires a manual access check", status=403)
-        if page.get("format") == "pdf" or not (self.force_browser or public_pages.needs_browser(page)):
-            return "http", page
-        error = None
-        if self.browsers.acquire(timeout=min(2, self.ensure_active())):
-            try:
-                def allows_navigation(target):
-                    self.ensure_active()
-                    if not public_pages.allowed_link(target, url):
-                        return False
-                    self.allows(target)
-                    return True
+        return method, page
 
-                html, final = render_public_page.render(
-                    target, min(self.deadline, monotonic() + 9), allow_navigation=allows_navigation,
-                    cancelled=self.cancelled,
-                )
-                rendered = public_pages.html_page(html, final)
-                if public_pages.challenge_page(rendered):
-                    raise sources.SourceError("Source requires a manual access check", status=403)
-                if not public_pages.needs_browser(rendered):
-                    return "browser", rendered
-            except FETCH_FAILURES as exc:
-                if isinstance(exc, sources.SourceError) and exc.status in (401, 403, 451):
-                    raise
-                error = exc
-            finally:
-                self.browsers.release()
-        if use_firecrawl:
-            try:
-                return "firecrawl", self.fallback_page(target)
-            except FETCH_FAILURES as exc:
-                error = exc
-        _, message = label_error(error) if error else ("failed", "No additional content could be rendered")
-        return "http", {**page, "note": message}
-
-    def fallback_page(self, url):
-        page = self.firecrawl(url)
+    def provider_page(self, url, vacancy, *, render, allow_firecrawl):
+        try:
+            return self.string_page(url, vacancy, render)
+        except FreeAllowanceExhausted as exc:
+            if not self.allow_firecrawl or allow_firecrawl is False:
+                raise Deferred(f"{exc}. Firecrawl is disabled for this search.") from exc
+            if not self.firecrawl_key:
+                raise Deferred(f"{exc}. Firecrawl is not signed in.") from exc
+        method, page = self.firecrawl(url, vacancy=vacancy)
         if public_pages.needs_browser(page):
             raise sources.SourceError("Firecrawl did not return the full page content")
-        return page
+        return method, page
+
+    def page(self, url, *, allow_firecrawl=None, vacancy=None):
+        url = public_pages.clean_url(url)
+        if public_pages.pdf_vacancy_url(url):
+            return self.original_document(url, vacancy)
+        method, page = self.provider_page(url, vacancy, render=self.force_browser, allow_firecrawl=allow_firecrawl)
+        if not self.force_browser and public_pages.needs_browser(page):
+            try:
+                method, page = self.provider_page(page["url"], vacancy, render=True, allow_firecrawl=allow_firecrawl)
+            except FETCH_FAILURES as exc:
+                _, reason = label_error(exc)
+                note = f"String retrieved a partial page. JavaScript rendering did not complete. {reason}"
+                page["note"] = " ".join(filter(None, (page.get("note"), note)))
+                return method, page
+        if public_pages.needs_browser(page):
+            page["note"] = " ".join(filter(None, (page.get("note"), "String returned incomplete page content.")))
+        return method, page

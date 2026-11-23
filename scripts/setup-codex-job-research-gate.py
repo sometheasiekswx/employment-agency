@@ -16,7 +16,7 @@ GATE_SCRIPT = Path(__file__).with_name("codex-job-research-gate.py").resolve()
 RESEARCH_TOOLS = (
     r"^(Bash|exec_command|shell_command|shell|container\.exec|functions\.exec|exec|"
     r"code_mode.*|cua_repl.*|node_repl.*|web[._].*|websearch.*|search_service.*|browser.*|"
-    r"in_app_browser.*|computer_use.*|playwright.*|firecrawl.*|"
+    r"in_app_browser.*|computer_use.*|playwright.*|firecrawl.*|mcp__string(?:[-_]keyless)?__web_access_.*|"
     r"mcp__.*(cua_repl|node_repl|search_service|web_run|web_search|search_web|"
     r"websearch|browser|computer_use|playwright|firecrawl|tavily|brave_search|"
     r"duckduckgo|searx|serpapi|exa|fetch|http_request).*)$"

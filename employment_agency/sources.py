@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.message import Message
 from email.utils import parsedate_to_datetime
-from html.parser import HTMLParser
 from time import monotonic
 from unicodedata import normalize
 from urllib.parse import parse_qsl, urljoin, urlsplit
@@ -97,7 +96,8 @@ def remaining(deadline):
 
 
 def request(url, *, deadline, headers=None, redirects=0, data=None, allow_redirect=None,
-            accept_not_modified=False, stop_at_redirect=False, max_bytes=MAX_BYTES):
+            accept_not_modified=False, stop_at_redirect=False, max_bytes=MAX_BYTES,
+            read_statuses=(), headers_only=False):
     """Read a bounded public HTTPS response with one budget across redirects."""
     u = public_url(url)
     if redirects > 3:
@@ -137,12 +137,14 @@ def request(url, *, deadline, headers=None, redirects=0, data=None, allow_redire
                     return PublicResponse(b"", url, r.headers, r.status)
                 return request(destination, deadline=deadline, redirects=redirects + 1,
                                allow_redirect=allow_redirect, accept_not_modified=accept_not_modified,
-                               max_bytes=max_bytes)
+                               max_bytes=max_bytes, read_statuses=read_statuses, headers_only=headers_only)
             if r.status == 304 and accept_not_modified:
                 return PublicResponse(b"", url, r.headers, r.status)
-            if r.status != 200:
+            if r.status != 200 and r.status not in read_statuses:
                 raise SourceError(f"Source returned HTTP {r.status}", status=r.status,
                                   retry_after=retry_delay(r.getheader("Retry-After")))
+            if headers_only:
+                return PublicResponse(b"", url, r.headers, r.status)
             limit_message = "Source exceeds 10 MB" if max_bytes == MAX_BYTES else "Source exceeds its download size limit"
             if r.length is not None and r.length > max_bytes:
                 raise ResponseTooLarge(limit_message)
@@ -183,31 +185,6 @@ def decode(body, charset=None):
 def get(url, redirects=0):
     response = request(url, deadline=monotonic() + 15, redirects=redirects)
     return decode(response.body, response.headers.get_content_charset()), response.url
-
-
-class LinkedData(HTMLParser):
-    def __init__(self):
-        super().__init__()
-        self.capture = False
-        self.chunks = []
-        self.values = []
-
-    def handle_starttag(self, t, a):
-        if t == "script" and dict(a).get("type") == "application/ld+json":
-            self.capture = True
-            self.chunks = []
-
-    def handle_data(self, d):
-        if self.capture:
-            self.chunks.append(d)
-
-    def handle_endtag(self, t):
-        if t == "script" and self.capture:
-            self.capture = False
-            try:
-                self.values.append(json.loads("".join(self.chunks)))
-            except ValueError:
-                pass
 
 
 def walk(v):
@@ -376,15 +353,15 @@ def structured_job(j, url, *, advert="", page_url=None):
     )
 
 
-def url_job(url):
-    body, final = get(url)
-    parser = LinkedData()
-    parser.feed(body)
-    for value in parser.values:
-        for posting in walk(value):
-            job = structured_job(posting, final)
-            if job["title"] and job["description"] and job["employer"]:
-                return job
+def url_job(url, *, cache=None):
+    from threading import Event
+    from .discovery_fetch import Fetch
+
+    fetch = Fetch(Event(), monotonic() + 45, allow_firecrawl=True, cache=cache, single_listing=True)
+    _, page = fetch.page(url)
+    for job in page["jobs"]:
+        if job["source"] == "JobPosting JSON-LD":
+            return job
     raise SourceError(
         "No supported JobPosting structured data. Paste the advert instead; availability is unverified."
     )

@@ -155,10 +155,9 @@ flowchart LR
     API --> Run["Discovery coordinator"]
     Run --> Fetch["Bounded fetch workers"]
     Fetch --> Feed["Documented feeds"]
-    Fetch --> Page["Public HTTPS and HTML extraction"]
-    Page -->|"Needs rendering"| Browser["Local Playwright"]
-    Page -->|"Permitted fallback and opt-in"| Firecrawl["Firecrawl"]
-    Browser -->|"Incomplete and opt-in"| Firecrawl
+    Fetch --> Page["String public pages and sitemaps"]
+    Fetch --> PDF["Original PDF reader"]
+    Page -->|"Free allowance exhausted"| Firecrawl["Firecrawl · up to two pages per run"]
     Fetch -->|"Listings, pages and source outcomes"| Run
     Run -->|"Structured vacancies"| Service["Shared workspace service"]
     Service --> SQLite[("Private career workspace")]
@@ -167,7 +166,7 @@ flowchart LR
 
 The local HTTP adapter starts a workspace-scoped discovery run and returns its ID. Fetch workers retrieve public content in parallel. A single coordinator checks source policy, accepts completed results and commits structured vacancies through the shared workspace service. Network work stays outside SQLite transactions. The browser and agent read the same result, including source coverage, ranked vacancies and excerpts from other pages. Stop retains committed jobs and discards late results. [Discovery architecture decision](adr/0014-local-discovery-with-bounded-fallbacks.md)
 
-The direct fetcher validates each destination, uses the operating system’s certificate store and limits redirects and response sizes. Ordinary pages honor robots rules. Local browser rendering uses an isolated context, with public assets supplied through the pinned fetcher. Optional Firecrawl receives a public URL only. A bounded in-memory cache revalidates supported responses with ETag or Last-Modified. Existing jobs keep their last successful check when a source times out or fails.
+The app checks the public destination and its robots rules before sending a page URL to String. Feed and PDF downloads use the bounded direct fetcher. Successful page receipts identify String or Firecrawl. A source timeout or denial preserves the last successful check. [Public-page provider decision](adr/0022-string-for-public-page-discovery.md)
 
 ### Prepare, edit and record decisions
 

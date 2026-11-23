@@ -189,7 +189,7 @@ def vacancy_table(main, url, page_text):
     return listings
 
 
-def html_page(body, url, charset=None):
+def html_page(body, url, charset=None, *, single_listing=False):
     tree = html.fromstring(body, parser=html.HTMLParser(encoding=charset, no_network=True))
     snippets = tree.xpath('//script[starts-with(@type, "application/ld+json")]/text()')
     notes = []
@@ -239,7 +239,7 @@ def html_page(body, url, charset=None):
         notes.append(f"Read up to {STRUCTURED_LISTING_LIMIT} structured listings from this page.")
     incomplete = False
     for posting in postings[:STRUCTURED_LISTING_LIMIT]:
-        target = listing_url(posting, url, len(postings) > 1)
+        target = url if single_listing else listing_url(posting, url, len(postings) > 1)
         if not target:
             incomplete = True
             continue
@@ -250,6 +250,8 @@ def html_page(body, url, charset=None):
             if (prior := jobs.get(target)) and {**prior, "checked_at": job["checked_at"]} != job:
                 incomplete = True
             jobs[target] = job
+            if single_listing:
+                break
         elif job["title"] and job["description"]:
             leads.append(job)
         else:
@@ -331,7 +333,7 @@ def pdf_page(body, url, vacancy, timeout):
     return result
 
 
-def extract(body, url, headers, *, vacancy=None, pdf_timeout=5):
+def extract(body, url, headers, *, vacancy=None, pdf_timeout=5, single_listing=False):
     content_type = headers.get_content_type()
     if not body.strip():
         raise SourceError("Source returned an empty page")
@@ -339,7 +341,7 @@ def extract(body, url, headers, *, vacancy=None, pdf_timeout=5):
     if signature.startswith(b"%PDF-") or content_type == "application/pdf":
         return pdf_page(body, url, vacancy, pdf_timeout)
     if content_type in ("text/html", "application/xhtml+xml") or signature.lower().startswith((b"<!doctype html", b"<html")):
-        return html_page(body, url, headers.get_content_charset())
+        return html_page(body, url, headers.get_content_charset(), single_listing=single_listing)
     if content_type.endswith("xml") or public_url(url).path.endswith(".xml"):
         return sitemap_page(body, url)
     if content_type == "text/plain":

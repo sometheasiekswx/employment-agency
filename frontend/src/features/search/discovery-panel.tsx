@@ -24,6 +24,7 @@ interface DiscoveryRun {
     label: string;
     url?: string;
     status: string;
+    method?: string;
     note?: string;
     last_verified_at?: string;
     job_count: number;
@@ -131,9 +132,9 @@ export function DiscoveryPanel() {
           )}
           <details>
             <summary>Page rendering options</summary>
-            <Check name="render" label="Render supplied pages with the local browser" />
-            <Check name="firecrawl" label="Allow Firecrawl for up to two public pages" />
-            <p>Firecrawl uses your CLI sign-in or configured key and receives the public URL.</p>
+            <Check name="render" label="Ask String to render JavaScript on the first read" />
+            <Check name="firecrawl" defaultChecked label="Allow up to two Firecrawl pages after String’s free limit" />
+            <p>String reads public pages using a verified free trial or its keyless daily allowance.</p>
           </details>
           <button type="submit" className="button primary">Find jobs</button>
         </fieldset>
@@ -173,6 +174,8 @@ export function DiscoveryPanel() {
                 <li key={index}>
                   <span>{source.url ? <PublicPageLink url={source.url}>{source.label}</PublicPageLink> : source.label}</span>
                   <strong>{sourceStatus[source.status] ?? source.status}</strong>
+                  {source.method?.startsWith("string-") && <small>{source.method === "string-signed-in" ? "String · free trial" : "String · keyless"}</small>}
+                  {source.method === "firecrawl" && <small>Firecrawl · String allowance exhausted</small>}
                   {source.note && <small>{source.note}</small>}
                   {source.note && source.last_verified_at &&
                     <small>Previous successful check {new Date(source.last_verified_at).toLocaleString()}</small>}

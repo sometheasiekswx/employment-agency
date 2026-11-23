@@ -115,16 +115,11 @@ First save a search profile with your role and location preferences. Then open *
 
 Use **Live sources** to register Greenhouse, Lever, SmartRecruiters, Ashby or Workable by employer board identifier. We Work Remotely accepts `all`, `programming`, `full-stack` and `devops`. Remotive accepts `all`, `software-dev`, `devops`, `product`, `data` and `qa`. The original feed links retain attribution. [We Work Remotely RSS](https://weworkremotely.com/remote-job-rss-feed) · [Remotive API terms](https://remotive.com/remote-jobs/api)
 
-For public pages that need JavaScript, use the optional browser dependency. From a built source checkout, install it with the Python interpreter that runs the app. Playwright may reuse a compatible installed Chrome when its matching Chromium is unavailable.
+String reads public careers pages and sitemaps. It can render JavaScript for incomplete pages. Select **Ask String to render JavaScript on the first read** when a careers site needs rendering from the start. Documented job feeds, original PDF files and logo files use their existing readers.
 
-~~~sh
-.venv/bin/python -m pip install '.[discovery]'
-.venv/bin/python -m playwright install chromium
-~~~
+The same provider order applies to **Add an opportunity → Import URL**. The keyless allowance works immediately and resets at 00:00 UTC. To connect a String account, configure the MCP server named `string` in local Codex with `codex mcp add string --url "https://mcp.usestring.ai?login"` and finish browser sign-in. The app checks funding before each signed-in page read. It uses keyless access unless String identifies the free trial and confirms that automatic top-up is off. String’s current balance report gives the total credit and plan, so a Free account showing $5 also uses keyless access when the report omits the funding source. [String authentication](https://docs.usestring.ai/get-started/authentication) · [String pricing](https://docs.usestring.ai/get-started/pricing)
 
-The app uses direct HTTP first and renders thin pages when possible. **Render supplied pages with the local browser** also tries pages whose first response has readable shell text. Access restrictions can still require native search or manual import. [Playwright browser installation](https://playwright.dev/python/docs/browsers)
-
-Firecrawl is optional. Set up the Firecrawl CLI or supply `FIRECRAWL_API_KEY` in the local launcher environment. The environment key takes precedence. In **Page rendering options**, select **Allow Firecrawl for up to two public pages** for that run. The adapter can submit up to two permitted public page URLs without query strings after an eligible timeout, transient network failure or rendering failure. Local search remains available if Firecrawl is unavailable. [Firecrawl CLI](https://docs.firecrawl.dev/sdks/cli) · [Firecrawl billing](https://docs.firecrawl.dev/billing)
+If String confirms exhaustion, Firecrawl can check up to two public pages across the search. Clear the Firecrawl checkbox to turn it off for that run. The app uses the Firecrawl CLI sign-in or `FIRECRAWL_API_KEY` from its launcher environment. Check **Source checks** for the provider or the reason a source was incomplete. [Firecrawl CLI](https://docs.firecrawl.dev/sdks/cli) · [Firecrawl billing](https://docs.firecrawl.dev/billing)
 
 ## Back up without upgrading
 

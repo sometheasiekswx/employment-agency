@@ -7,7 +7,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from . import companies, company_logos, job_feeds, matching, public_pages, research_workflow
-from .discovery_fetch import FETCH_FAILURES, Fetch, ResponseCache, label_error
+from .discovery_fetch import FETCH_FAILURES, Fetch, label_error
 from .store import now, uid
 
 
@@ -31,7 +31,7 @@ class Discovery:
         self.thread = None
         self.cancelled = threading.Event()
         self.result = None
-        self.cache = ResponseCache()
+        self.cache = service.source_cache
 
     @property
     def busy(self):
@@ -76,7 +76,7 @@ class Discovery:
                 raise ValueError("Choose at least one feed or enter a public URL")
             self.cancelled = threading.Event()
             started = monotonic()
-            fetch = Fetch(self.cancelled, started + RUN_SECONDS, allow_firecrawl=args.get("firecrawl"),
+            fetch = Fetch(self.cancelled, started + RUN_SECONDS, allow_firecrawl=args.get("firecrawl", True),
                           force_browser=args.get("render"), cache=self.cache)
             targets = {}
             for source_id in dict.fromkeys(source_ids):
@@ -85,7 +85,7 @@ class Discovery:
                 targets.setdefault(target["key"], target)
             for url in dict.fromkeys(urls):
                 url = public_pages.clean_url(url.strip())
-                target = page_target(url, prefer_firecrawl=True)
+                target = page_target(url)
                 if target.get("kind"):
                     source = matching_source(state, target)
                     if source:
@@ -102,8 +102,8 @@ class Discovery:
             if 'research_id' in args:
                 result['research_id'] = args['research_id']
                 research_workflow.begin_discovery(self.service.w, args['research_id'], result['id'])
-            if args.get("firecrawl") and not fetch.firecrawl_key:
-                result["notice"] = "Sign in to the Firecrawl CLI or set FIRECRAWL_API_KEY to enable its fallback. Local sources are still being checked."
+            if fetch.allow_firecrawl and not fetch.firecrawl_key and any("kind" not in t for t in targets.values()):
+                result["notice"] = "Firecrawl is unavailable after String’s free limit. Sign in to the Firecrawl CLI or set FIRECRAWL_API_KEY to enable it."
             self.result = result
             for target in targets.values():
                 row = outcome_for(target)
@@ -400,13 +400,13 @@ def feed_target(kind, board, source_id=None):
             "label": f"{kind}: {board}", "source_id": source_id}
 
 
-def page_target(url, *, depth=0, prefer_firecrawl=False):
+def page_target(url, *, depth=0):
     selector = job_feeds.selector_for(url)
     if selector:
         target = feed_target(*selector)
         target["url"] = url
         return target
-    return {"key": url, "url": url, "label": url, "depth": depth, "firecrawl": prefer_firecrawl}
+    return {"key": url, "url": url, "label": url, "depth": depth}
 
 
 def detail_target(job):
@@ -469,9 +469,7 @@ def fetch_worker(work, completed, fetch):
             elif "detail" in target:
                 outcome = ("feed", [fetch.enrich(target["detail"])], None)
             else:
-                options = {"allow_firecrawl": target.get("firecrawl", False)}
-                if "vacancy" in target:
-                    options["vacancy"] = target["vacancy"]
+                options = {"vacancy": target["vacancy"]} if "vacancy" in target else {}
                 method, page = fetch.page(target["url"], **options)
                 outcome = (method, page["jobs"], page)
         except (*FETCH_FAILURES, KeyError, TypeError, AttributeError, RecursionError) as exc:

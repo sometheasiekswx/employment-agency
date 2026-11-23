@@ -127,9 +127,10 @@ class Protocol:
                 return
         self.send({'id': request_id, 'error': {'code': -32601, 'message': 'This request is outside the application tool scope'}})
 
-    def initialize(self):
+    def initialize(self, *, timeout=15, stop=lambda: False):
         result = self.request('initialize', {'clientInfo': {'name': 'employment-agency', 'version': '1'},
-                                             'capabilities': {'experimentalApi': True, 'explicitGatewayOauth': True}})
+                                             'capabilities': {'experimentalApi': True, 'explicitGatewayOauth': True}},
+                              timeout=timeout, stop=stop)
         self.send({'method': 'initialized'})
         return result
 

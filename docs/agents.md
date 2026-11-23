@@ -71,8 +71,10 @@ Start a discovery run in the local Search page or supply the active profile ID, 
 
 Discovery reads career pages, feeds, sitemaps and text-based job description PDFs. It follows PDFs linked by matching vacancy-table rows and retains the published title, location and dates. It checks explicit hiring-employer evidence against metadata. Review scanned or unreadable PDFs, conflicting employer names and ordinary pages with no structured vacancy in **Listings to review** or **Retrieved pages**.
 
+String reads public pages first. The default permits up to two Firecrawl pages when String reports its free allowance is exhausted. Pass `"firecrawl":false` to disable the fallback for the entire run. Each retrieved page’s `method` identifies its provider. [Provider and sign-in settings](running-locally.md#find-new-jobs)
+
 ~~~json
-{"profile_id":"PROFILE_ID","source_ids":["FEED_ID"],"urls":["https://example.org/careers"],"firecrawl":false}
+{"profile_id":"PROFILE_ID","source_ids":["FEED_ID"],"urls":["https://example.org/careers"]}
 ~~~
 
 Through the running app, use the same protected JSON API as other workspace operations. The start response includes the run ID. Read results with `discovery-status` and `{"id":"RUN_ID"}`, or call `discovery-stop` with that ID to keep completed results and stop processing. Status includes source outcomes, ranked jobs, leads and readable page content. Use `sources[].job_ids` when you need all the job IDs saved from completed checks, including roles outside the shortlist. A new listing has `new_to_workspace: true`. Its posting date comes from the source.
