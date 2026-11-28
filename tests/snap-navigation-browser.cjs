@@ -86,10 +86,14 @@ async function measureStops(page, mobile) {
   return { small, large, travel: large - small };
 }
 
-async function startPointer(page, session, point) {
+async function startPointer(page, session, point, timestamp) {
   let last = point;
   const touch = (type, touchPoints) =>
-    session.send("Input.dispatchTouchEvent", { type, touchPoints });
+    session.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints,
+      timestamp: timestamp?.(),
+    });
   if (session) await touch("touchStart", [point]);
   else {
     await page.mouse.move(point.x, point.y);
@@ -109,10 +113,10 @@ async function startPointer(page, session, point) {
   };
 }
 
-async function startGripDrag(page, mobile, session, startPoint) {
-  const point = startPoint ?? center(await grip(page).boundingBox());
+async function startGripDrag(page, mobile, session, options = {}) {
+  const point = options.point ?? center(await grip(page).boundingBox());
   const viewport = page.viewportSize();
-  const pointer = await startPointer(page, session, point);
+  const pointer = await startPointer(page, session, point, options.timestamp);
   const clip = (coordinate, size) =>
     Math.max(1, Math.min(size - 1, coordinate));
   return {
@@ -345,7 +349,13 @@ async function gestureJourney(page, mobile, session) {
       }));
     };
   });
-  gesture = await startGripDrag(page, mobile, session);
+  // CDP can wait for a renderer acknowledgement between packets. Supply native
+  // input timestamps so a busy runner still presents a fast touch gesture.
+  const startTime = Date.now() / 1_000 - 0.05;
+  const offsets = [0, 0.12, 0.136, 0.152];
+  gesture = await startGripDrag(page, mobile, session, {
+    timestamp: session ? () => startTime + offsets.shift() : undefined,
+  });
   await page.waitForTimeout(100);
   await gesture.move(opening * (travel * 0.12));
   await page.evaluate(() => new Promise(requestAnimationFrame));
@@ -369,6 +379,16 @@ async function gestureJourney(page, mobile, session) {
     release?.trusted,
     "The trusted pointer releases after a fast flick",
   );
+  if (session) {
+    const moves = flick.filter(({ event }) => event === "pointermove");
+    assert.ok(
+      moves.length >= 2 &&
+        moves.every(({ trusted }) => trusted) &&
+        moves[0].time < moves.at(-1).time &&
+        release.time - moves[0].time < 60,
+      "The browser receives a fast sequence of trusted touch events",
+    );
+  }
   assert.ok(
     flick.every(({ event, canceled }) => event !== "dragstart" || canceled),
     "A link crossing the press origin cannot take over the resize as a native drag",
@@ -441,7 +461,9 @@ async function gestureJourney(page, mobile, session) {
     mobile ? large - overlap : small + 1,
     mobile ? large - 1 : small + overlap,
   );
-  gesture = await startGripDrag(page, mobile, session, center(endHandle));
+  gesture = await startGripDrag(page, mobile, session, {
+    point: center(endHandle),
+  });
   await gesture.move(-opening * travel);
   await page.waitForTimeout(190);
   await gesture.end();
@@ -538,11 +560,22 @@ async function checkMobileBoard(page, session, { small }) {
   await location.waitFor({ state: "hidden" });
 
   if (session) {
+    // A native swipe can keep scrolling after touchend. The next tap tests
+    // the dock action, so wait until the document's scroll gesture has ended.
+    await page.evaluate(() => {
+      window.boardScrollFinished = false;
+      document.addEventListener("scrollend", function finish() {
+        if (scrollY <= 80) return;
+        window.boardScrollFinished = true;
+        document.removeEventListener("scrollend", finish);
+      });
+    });
     const finger = await startPointer(page, session, { x: width / 2, y: 640 });
     for (const y of [606, 560, 510, 456, 390]) {
       await finger.move({ x: width / 2, y });
     }
     await finger.end();
+    await page.waitForFunction(() => window.boardScrollFinished);
   } else {
     // Mobile WebKit supports touch taps and a trusted mouse drag, but its
     // Playwright driver cannot issue touch drags or mouse wheel events.
