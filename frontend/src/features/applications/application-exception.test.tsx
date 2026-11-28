@@ -51,10 +51,11 @@ beforeEach(() => {
   fixture.jobs.length = 0;
 });
 
-function open(publishedAlias?: string, initialEmployer?: typeof companies.employers[number]) {
+function open(publishedAlias?: string, initialEmployer?: typeof companies.employers[number], suggestion = listing.employer) {
   let company = {
     ...companies,
     employer: initialEmployer ?? null,
+    suggested_employer: suggestion,
     published_alias: publishedAlias,
     published_alias_proof: publishedAlias ? listing.published_alias_proof : undefined,
   };
@@ -82,7 +83,7 @@ function open(publishedAlias?: string, initialEmployer?: typeof companies.employ
     onResolved,
     showListing: (job: Job) => view.rerender(form(job)),
     updateCompany: (job: Job) => {
-      company = { ...company, published_alias: job.employer, published_alias_proof: job.published_alias_proof };
+      company = { ...company, suggested_employer: job.employer, published_alias: job.employer, published_alias_proof: job.published_alias_proof };
     },
   };
 }
@@ -94,6 +95,33 @@ async function chooseEmployer(user: ReturnType<typeof userEvent.setup>, query: s
   await user.click(screen.getByRole("option", { name }));
   return input;
 }
+
+it("confirms the advertised name without typing and restores the suggestion after clearing an edit", async () => {
+  const { onResolved } = open(listing.employer);
+  const user = userEvent.setup();
+  const field = await screen.findByRole("combobox", { name: "Hiring employer" });
+  const confirm = screen.getByRole("button", { name: "Confirm employer" });
+  expect(field).toHaveValue("");
+  expect(field).toHaveAttribute("placeholder", listing.employer);
+  expect(confirm).toBeEnabled();
+  await user.type(field, "other");
+  expect(field).toHaveValue("other");
+  expect(screen.getByRole("option", { name: "Fictional Other" })).toBeVisible();
+  await user.clear(field);
+  expect(field).toHaveAttribute("placeholder", listing.employer);
+  await user.click(confirm);
+  await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+  expect(fixture.action).toHaveBeenCalledWith("company-map", expect.objectContaining({
+    job_id: listing.id, name: listing.employer, match_existing_name: true, use_suggested_name: true, record_alias: false,
+  }));
+});
+
+it("requires an explicit choice when there is no usable advertised name", async () => {
+  open(undefined, undefined, "");
+  const field = await screen.findByRole("combobox", { name: "Hiring employer" });
+  expect(field).toHaveAttribute("placeholder", "Search or enter a company");
+  expect(screen.getByRole("button", { name: "Confirm employer" })).toBeDisabled();
+});
 
 it("filters existing companies by name or alias and selects by keyboard without submitting", async () => {
   const { onResolved } = open();
@@ -118,7 +146,7 @@ it("confirms the entered name when a suggestion is left unselected, even after a
   const { onResolved } = open(listing.employer);
   const user = userEvent.setup();
   const confirm = await screen.findByRole("button", { name: "Confirm employer" });
-  expect(confirm).toBeDisabled();
+  expect(confirm).toBeEnabled();
   const field = await chooseEmployer(user, "harb", "Fictional Harbour");
   await user.click(screen.getByRole("checkbox", { name: /verified alias/ }));
   await user.clear(field);

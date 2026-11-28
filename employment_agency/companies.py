@@ -50,6 +50,14 @@ def source_employer(state, source_id):
                  if equivalents.intersection(row['source_ids'])), None)
 
 
+def listing_source_owner(state, job):
+    from .job_feeds import EMPLOYER_BOARDS
+
+    source = next((row for row in state['sources'] if row['kind'] in EMPLOYER_BOARDS
+                   and f"{row['kind']}:{row['board']}" == job.get('source')), None)
+    return source_employer(state, source['id']) if source else None
+
+
 def source_research_name(state, source):
     return next((
         row['research_name'] for row in state['sources']
@@ -605,10 +613,22 @@ def confirmed_employer_name(value):
     return value.strip()
 
 
+def suggested_employer_name(job):
+    try:
+        return confirmed_employer_name(job.get('employer'))
+    except ValueError:
+        return ''
+
+
 def map_job(state, args, zone, *, provenance=None):
     job = by_id(state['jobs'], args['job_id'])
     if not job or args.get('confirmed') is not True:
         raise ValueError('Confirm the actual hiring employer for this listing')
+    if args.get('use_suggested_name') is True:
+        suggestion = suggested_employer_name(job)
+        if not suggestion or args.get('name') != suggestion:
+            raise CompanyBlocked('employer_suggestion_changed', 'The suggested employer changed. Review the current name.',
+                                 job_id=job['id'])
     employers = state.setdefault('employers', [])
     employer_id = args.get('employer_id')
     existing = employer_link(state, job['id'])
@@ -644,14 +664,7 @@ def map_job(state, args, zone, *, provenance=None):
                 'Review the current published hiring employer and confirm its alias again.',
                 job_id=job['id'],
             )
-    job_source = next((source for source in state['sources']
-                       if f"{source['kind']}:{source['board']}" == job.get('source')), None)
-    source_owner = None
-    if job_source:
-        from .job_feeds import EMPLOYER_BOARDS
-
-        if job_source['kind'] in EMPLOYER_BOARDS:
-            source_owner = source_employer(state, job_source['id'])
+    source_owner = listing_source_owner(state, job)
     if not employer:
         name = typed_name or confirmed_employer_name(args.get('name') or job['employer'])
         if name_key(name) in names:
@@ -708,7 +721,13 @@ def map_job(state, args, zone, *, provenance=None):
             raise ValueError('Record a submission before confirming its date')
         link['submitted_on'] = valid_occurrence(args['submitted_on'], zone)
     verify_existing_source = (provenance and provenance.get('source') == 'verified-official-listing'
-                              and link.get('provenance', {}).get('source') in (None, 'user-confirmation'))
+                              and link.get('provenance', {}).get('source') in
+                              (None, 'user-confirmation', 'confirmed-employer-name'))
+    # A listing can have both a user confirmation and independent research evidence.
+    if provenance is None or (same_employer and link.get('provenance', {}).get('source') == 'user-confirmation'):
+        link['user_confirmed'] = True
+    elif not same_employer:
+        link.pop('user_confirmed', None)
     if not same_employer or verify_existing_source:
         link['provenance'] = {
             **(provenance or {'actor': 'workspace-owner', 'source': 'user-confirmation', 'url': job.get('url', '')}),
@@ -850,6 +869,48 @@ def link_verified_listing(state, job, zone):
                     })
 
 
+def link_confirmed_employers(state, listings, zone, *, only_employer_id=None):
+    """Assign unresolved listings with explicit hiring evidence to a user-confirmed employer."""
+    links = state.get('employer_links', [])
+    if not links:
+        return 0
+    employers = {row['id']: row for row in state.get('employers', [])}
+    jobs = {job['id']: job for job in state['jobs']}
+    confirmations = {}
+    for link in links:
+        employer_id = link['employer_id']
+        if only_employer_id is not None and employer_id != only_employer_id:
+            continue
+        if not (link.get('user_confirmed') or link.get('provenance', {}).get('source') == 'user-confirmation'):
+            continue
+        if employer_id in employers and not employer_evidence_conflict(jobs.get(link['id'], {}), employers[employer_id]):
+            confirmations.setdefault(employer_id, link['id'])
+    if not confirmations:
+        return 0
+    names = employer_name_ids(employers.values())
+    linked = {link['id'] for link in links}
+    count = 0
+    for job in listings:
+        if job['id'] in linked:
+            continue
+        published = published_alias(job)
+        matches = names.get(name_key(published), ()) if published else ()
+        if len(matches) != 1:
+            continue
+        employer_id, = matches
+        if employer_id not in confirmations or listing_source_owner(state, job) not in (None, employer_id):
+            continue
+        # A board's posting identifier is not necessarily an employer requisition.
+        # Carry only the employer identity across boards, leaving vacancy equivalence to its own evidence.
+        map_job(state, {'job_id': job['id'], 'employer_id': employer_id, 'confirmed': True}, zone, provenance={
+            'actor': 'discovery', 'source': 'confirmed-employer-name', 'confirmed_job_id': confirmations[employer_id],
+            'published_name': published, 'url': job['url'],
+        })
+        linked.add(job['id'])
+        count += 1
+    return count
+
+
 def company_roles(state, job_id, profile_id):
     from .company_best_matches import public_employer
     from .service import legacy_rejections
@@ -895,7 +956,12 @@ def company_roles(state, job_id, profile_id):
                 if vacancy not in seen and not row['match']['hard_conflicts']:
                     rows.append(row)
                     seen.add(vacancy)
-    return {'job_id': job_id, **alias_confirmation(job),
+    if status.get('unresolved'):
+        status = {**status, 'unresolved': [
+            {**item, 'suggested_employer': suggested_employer_name(slots.jobs.get(item.get('job_id'), {}))}
+            if item['reason'] == 'Confirm the employer' else item for item in status['unresolved']
+        ]}
+    return {'job_id': job_id, 'suggested_employer': suggested_employer_name(job), **alias_confirmation(job),
             'employer': public_employer(employer),
             'employers': [public_employer(row) for row in state.get('employers', [])],
             'sources': coverage, 'available_sources': state['sources'],

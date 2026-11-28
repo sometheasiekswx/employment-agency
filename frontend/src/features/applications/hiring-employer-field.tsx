@@ -11,9 +11,10 @@ export function employerNameKey(name: string) {
   return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
-export function HiringEmployerField({ employers, value, onChange }: {
+export function HiringEmployerField({ employers, value, suggestion, onChange }: {
   employers: Employer[];
   value: EmployerChoice;
+  suggestion: string;
   onChange: (choice: EmployerChoice) => void;
 }) {
   const listId = useId();
@@ -46,7 +47,8 @@ export function HiringEmployerField({ employers, value, onChange }: {
     <div className="hiring-employer-field">
       <Field
         label="Hiring employer"
-        placeholder="Search or enter a company"
+        placeholder={suggestion || "Search or enter a company"}
+        aria-description={suggestion && !value.name ? `Confirm employer to use ${suggestion}, or type another name.` : undefined}
         name="name"
         role="combobox"
         aria-autocomplete="list"
@@ -54,7 +56,7 @@ export function HiringEmployerField({ employers, value, onChange }: {
         aria-controls={listId}
         aria-activedescendant={active ? listId + "-" + active.id : undefined}
         value={value.name}
-        required
+        required={!suggestion}
         maxLength={300}
         onFocus={() => setOpen(!value.id)}
         onBlur={close}

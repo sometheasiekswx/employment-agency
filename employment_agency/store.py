@@ -203,6 +203,13 @@ class Workspace:
             return
         if self.database:
             self.database.publish(verify=True)
+            from . import companies
+            from .workspaces import settings, time_zone
+
+            zone = time_zone(settings(self.path)['timezone'])
+            if companies.link_confirmed_employers(state, state['jobs'], zone):
+                companies.update_rounds(state, zone)
+                changed = True
         for r in state["runs"]:
             if r["status"] == "running":
                 changed = True

@@ -217,7 +217,9 @@ async function verifyNoHorizontalOverflow(page, label) {
 
     await actionButton(page, "Apply later").click();
     const hiringEmployer = exact(panel(page), "combobox", "Hiring employer");
-    await hiringEmployer.fill(job.employer);
+    assert.equal(await hiringEmployer.getAttribute("placeholder"), job.employer);
+    assert.equal(await hiringEmployer.inputValue(), "");
+    assert.ok(await actionButton(page, "Confirm employer").isEnabled());
     await actionButton(page, "Confirm employer").click();
     const markedAction = actionButton(page, "Remove from To apply");
     await markedAction.waitFor();

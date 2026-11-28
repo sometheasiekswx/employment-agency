@@ -668,7 +668,9 @@ class Service:
 
                 with self.w.edit() as state:
                     listing = self.add_job(fetched, match_url=True, state=state, discovered=True)
-                    companies.link_verified_listing(state, listing, self.workspace_zone())
+                    zone = self.workspace_zone()
+                    companies.link_verified_listing(state, listing, zone)
+                    companies.link_confirmed_employers(state, [listing], zone)
                 company_logos.enrich_discovered(self.w, [listing['id']])
                 return listing
             return self.add_job(fetched, match_url=True)
@@ -1002,7 +1004,9 @@ class Service:
                 state['company_cooldown_months'] = months
                 return {'months': months}
             if action == 'company-map':
-                return companies.map_job(state, args, zone)
+                link = companies.map_job(state, args, zone)
+                companies.link_confirmed_employers(state, state['jobs'], zone, only_employer_id=link['employer_id'])
+                return link
             if action == 'company-history-link':
                 record = next((row for row in state.get('historical_decisions', [])
                                if companies.history_id(row) == args.get('history_id')), None)
@@ -1496,6 +1500,8 @@ class Service:
                 source.update(status=status, attempted_at=checked_at, count=len(observed), error=None)
                 if status == "retrieved":
                     source["checked_at"] = checked_at
+            if self.w.database and imported:
+                companies.link_confirmed_employers(state, imported, self.workspace_zone())
             if deadline is not None:
                 sources.remaining(deadline)
             if research:

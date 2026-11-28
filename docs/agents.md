@@ -218,6 +218,8 @@ Use `company-roles` with the exact `job_id` and `profile_id` to check remaining 
 
 The hiring employer field sends the selected `employer_id` to `company-map`. When the user confirms a typed name, the form sends `name` and `match_existing_name: true`. In one transaction the operation assigns a unique exact name or verified alias, or creates and assigns the new company. A name shared by multiple records requires an explicit selection.
 
+An empty field shows the usable advertised name returned by `company-roles` as `suggested_employer`. Accepting it also sends `use_suggested_name: true`, which checks that the displayed name still belongs to this listing. The same confirmation applies to unresolved listings that explicitly publish the unique company name or a verified alias, including listings on other job boards. The app reuses earlier user confirmations on opening a SQLite workspace and on import. Ambiguous names, conflicting board ownership and recruiter-only labels require review. Employer confirmation leaves vacancy equivalence and publisher ownership to their own evidence.
+
 ### Backfill company logos
 
 Use `GET /api/company-logo-inventory` on the running local app. With the app stopped, run `employment-agency --workspace /absolute/path/to/workspace action company-logo-inventory`. Confirm the returned workspace path. The inventory includes all saved listings and application history, including removed roles and company names that still need confirmation.

@@ -13,6 +13,7 @@ import { HiringEmployerField, employerNameKey, type Employer, type EmployerChoic
 
 type Company = {
   job_id?: string;
+  suggested_employer?: string;
   published_alias?: string;
   published_alias_proof?: string;
   employer: Employer | null;
@@ -24,6 +25,7 @@ type Company = {
       history_id?: string;
       title: string;
       reason: string;
+      suggested_employer?: string;
       date?: string;
     }[];
   };
@@ -35,6 +37,7 @@ function ConfirmEmployer({
   onSubmit,
   correctEmployer = false,
   initialEmployer,
+  suggestion = "",
   publishedAlias,
   checking,
 }: {
@@ -43,11 +46,13 @@ function ConfirmEmployer({
   onSubmit: (data: RequestData) => Promise<void>;
   correctEmployer?: boolean;
   initialEmployer?: Employer | null;
+  suggestion?: string;
   publishedAlias?: { name: string; proof: string };
   checking?: boolean;
 }) {
   const { state } = useWorkspace();
   const [choice, setChoice] = useState<EmployerChoice>(initialEmployer ?? { name: "" });
+  const name = choice.name === "" ? suggestion : choice.name.trim();
   const selectedEmployer = company.employers.find(({ id }) => id === choice.id);
   const aliasLabel = publishedAlias && employerNameKey(publishedAlias.name);
   const canRecordAlias =
@@ -73,7 +78,7 @@ function ConfirmEmployer({
           job_id: job.id,
           ...(choice.id
             ? { employer_id: choice.id }
-            : { name: choice.name.trim(), match_existing_name: true }),
+            : { name, match_existing_name: true, ...(choice.name === "" ? { use_suggested_name: true } : {}) }),
           requisition: text(data, "requisition"),
           same_job_id: text(data, "same_job_id"),
           ...(correctEmployer ? { replace_employer: true } : {}),
@@ -83,7 +88,7 @@ function ConfirmEmployer({
         });
       }}
     >
-      <HiringEmployerField employers={company.employers} value={choice} onChange={setChoice} />
+      <HiringEmployerField employers={company.employers} value={choice} suggestion={suggestion} onChange={setChoice} />
       {canRecordAlias && publishedAlias && (
         <div key={`${selectedEmployer.id}:${publishedAlias.proof}`}>
           <Check
@@ -112,7 +117,7 @@ function ConfirmEmployer({
           ]}
         />
       )}
-      <button disabled={checking || !choice.name.trim()}>Confirm employer</button>
+      <button disabled={checking || !name}>Confirm employer</button>
     </Form>
   );
 }
@@ -139,7 +144,7 @@ function CompanyException({
   const listing = state.jobs.find(({ id }) => id === job.id) ?? job;
   const listingProof = listing.published_alias_proof;
   const scope = JSON.stringify([state._workspace.path, state._workspace.workspace_id, job.id]);
-  const requestKey = JSON.stringify([scope, profileId, listingProof, retry]);
+  const requestKey = JSON.stringify([scope, profileId, listing.employer, listingProof, retry]);
   const company = lookup?.scope === scope ? lookup.company : undefined;
   const checking = lookup?.key !== requestKey;
   const proofChanged =
@@ -191,7 +196,8 @@ function CompanyException({
     try {
       await client.action(operation, data);
     } catch (problem) {
-      if (problem instanceof ApiResponseError && problem.code === "employer_alias_changed")
+      if (problem instanceof ApiResponseError &&
+          (problem.code === "employer_alias_changed" || problem.code === "employer_suggestion_changed"))
         recheckEmployer();
       throw problem;
     }
@@ -220,6 +226,7 @@ function CompanyException({
           company={company}
           job={job}
           initialEmployer={company.employer}
+          suggestion={company.suggested_employer}
           correctEmployer={blocker.code === "employer_evidence_conflict"}
           publishedAlias={publishedAlias}
           checking={checking || proofChanged}
@@ -252,6 +259,7 @@ function CompanyException({
                     }
                   }
                   company={company}
+                  suggestion={item.suggested_employer}
                   onSubmit={(data) => resolve("company-map", data)}
                 />
               )}

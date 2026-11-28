@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from employment_agency import companies, packages, sources, store
 from employment_agency.application_delivery import Delivery
 from employment_agency.server import server
+from employment_agency.service import Service
 import test_application_journey
 from test_application_delivery import Browser, Mail
 
@@ -180,6 +181,94 @@ class PendingCompanySlots(TestCase):
             self.map(second, name='Another Company', match_existing_name=True)
         self.assertEqual(self.map(second, name='FICTIONAL  HARBOUR', match_existing_name=True)['employer_id'], first_id)
 
+    def published_role(self, host, path, employer, requisition=''):
+        posting = sources.structured_job({
+            'title': path, 'description': 'Build Python services.', 'hiringOrganization': {'name': employer},
+            'identifier': {'value': requisition},
+        }, f'https://{host}.example.test/jobs/{path}')
+        (job_id,), _, _ = self.s.import_discovery([posting])
+        return companies.by_id(self.w.read()['jobs'], job_id)
+
+    def test_suggestion_is_bound_to_the_advertised_name_and_excludes_placeholder_employers(self):
+        job = self.role('suggested', employer='Fictional Harbour')
+
+        def suggest():
+            return self.s.action('company-roles', {'job_id': job['id']})['suggested_employer']
+
+        original = suggest()
+        self.assertEqual(original, 'Fictional Harbour')
+        self.s.action('job', {**job, 'employer': 'Confidential'})
+        self.assertFalse(suggest())
+        with self.assertRaises(companies.CompanyBlocked) as error:
+            self.map(job, name=original, match_existing_name=True, use_suggested_name=True)
+        self.assertEqual(error.exception.code, 'employer_suggestion_changed')
+        self.assertIsNone(companies.employer_link(self.w.read(), job['id']))
+
+    def test_one_confirmation_links_current_and_future_published_roles_across_boards(self):
+        name = 'Fictional Harbour (harbour.example)'
+        first = self.published_role('board-a', 'associate', name, 'A-7')
+        second = self.published_role('board-a', 'senior', name, 'B-8')
+        other = self.published_role('board-b', 'lead', 'FICTIONAL  HARBOUR (harbour.example)', 'A-7')
+        recruiter = self.role('recruiter', employer=name)
+        similar = self.published_role('board-b', 'similar', name + ' Group')
+        first_link = self.map(first, name=name, match_existing_name=True, use_suggested_name=True, requisition='A-7')
+        later = self.published_role('board-c', 'manager', name, 'B-8')
+        state = self.w.read()
+        links = [companies.employer_link(state, j['id']) for j in (first, second, other, later)]
+        self.assertEqual({link['employer_id'] for link in links}, {first_link['employer_id']})
+        self.assertEqual(len({link['vacancy_id'] for link in links}), 4)
+        for link in links[1:]:
+            self.assertEqual(link['provenance']['confirmed_job_id'], first['id'])
+        self.assertIsNone(companies.employer_link(state, recruiter['id']))
+        self.assertIsNone(companies.employer_link(state, similar['id']))
+        self.assertEqual(self.s.action('agent-queue', {})['total'], 0)
+
+    def test_bulk_confirmation_skips_ambiguous_aliases_stale_evidence_and_conflicting_boards(self):
+        name = self.job['employer']
+        alias = 'Shared fictional name'
+        other = self.role('board-owner', employer='Another Fictional Company')
+        board = self.s.action('source', {'kind': 'greenhouse', 'board': 'other-board'})
+        owner = self.map(other, source_id=board['id'])['employer_id']
+        root = self.map()['employer_id']
+        with self.w.edit() as state:
+            for employer_id in (root, owner):
+                companies.by_id(state['employers'], employer_id)['aliases'].append(alias)
+        ambiguous = self.published_role('aggregate', 'ambiguous', alias)
+        examples = []
+        for path in ('stale', 'foreign', 'exact'):
+            posting = sources.structured_job({
+                'title': path, 'description': 'Build APIs.', 'hiringOrganization': {'name': name},
+            }, 'https://board.example.test/jobs/' + path)
+            examples.append(posting)
+        examples[0]['employer_evidence']['url'] = 'https://board.example.test/jobs/elsewhere'
+        examples[1]['source'] = 'greenhouse:other-board'
+        (stale, foreign, exact), _, _ = self.s.import_discovery(examples)
+        state = self.w.read()
+        for job_id in (ambiguous['id'], stale, foreign):
+            self.assertIsNone(companies.employer_link(state, job_id))
+        self.assertEqual(companies.employer_link(state, exact)['employer_id'], root)
+
+    def test_opening_an_older_workspace_reuses_past_confirmation_once(self):
+        name = self.job['employer']
+        root = self.map()
+        other = self.published_role('board', 'legacy', name)
+        with self.w.edit() as state:
+            state['employer_links'] = [row for row in state['employer_links'] if row['id'] != other['id']]
+            companies.employer_link(state, self.job['id']).pop('user_confirmed', None)
+        path = self.w.path
+        self.w.close()
+        self.w = store.Workspace(path)
+        self.s = Service(self.w)
+        state = self.w.read()
+        restored = companies.employer_link(state, other['id'])
+        self.assertEqual(restored['employer_id'], root['employer_id'])
+        self.assertTrue(companies.by_id(self.s.state()['jobs'], other['id'])['hiring_employer_verified'])
+        revision = self.w.database.summary()['revision']
+        self.w.close()
+        self.w = store.Workspace(path)
+        self.assertEqual(self.w.database.summary()['revision'], revision)
+        self.assertEqual(self.w.read()['employer_links'], state['employer_links'])
+
     def test_typed_verified_alias_reuses_its_owner_and_ambiguous_or_blank_names_do_not_write(self):
         first_id = self.map()['employer_id']
         second = self.role('second')
@@ -248,15 +337,18 @@ class PendingCompanySlots(TestCase):
         duplicate = {**listing, 'id': None, 'url': 'https://example.test/careers/another-alias'}
         duplicate['employer_evidence'] = {**listing['employer_evidence'], 'url': duplicate['url']}
         (duplicate_id,), _, _ = self.s.import_discovery([duplicate])
+        inferred = companies.employer_link(self.w.read(), duplicate_id)
+        self.assertEqual(inferred['employer_id'], employer)
+        self.assertIn(inferred['provenance']['confirmed_job_id'], {self.job['id'], existing_pending['id'], job_id})
         other = self.role('other', employer='Other Fictional Employer')
         other_id = self.map(other)['employer_id']
-        for params in (
-            {'employer_id': other_id, **self.alias_opt_in(duplicate_id)},
-            {'name': alias, 'record_alias': False},
-        ):
-            with self.assertRaisesRegex(ValueError, 'another company|existing employer'):
-                self.s.action('company-map', {'job_id': duplicate_id, 'confirmed': True, **params})
-        self.assertIsNone(companies.employer_link(self.w.read(), duplicate_id))
+        args = {'job_id': duplicate_id, 'confirmed': True, 'employer_id': other_id, **self.alias_opt_in(duplicate_id)}
+        with self.assertRaisesRegex(ValueError, 'already has a confirmed employer'):
+            self.s.action('company-map', args)
+        with self.assertRaisesRegex(ValueError, 'already belongs to another company'):
+            self.s.action('company-map', {**args, 'replace_employer': True})
+        self.assertEqual(companies.employer_link(self.w.read(), duplicate_id), inferred)
+        self.assertNotIn(alias, companies.by_id(self.w.read()['employers'], other_id)['aliases'])
 
     def test_explicit_alias_needs_current_published_hiring_identity(self):
         employer = self.map()['employer_id']
