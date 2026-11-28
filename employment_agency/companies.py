@@ -597,6 +597,14 @@ def check_slot(state, job_id, attempt_id=None):
     return employer_link(state, job_id)
 
 
+def confirmed_employer_name(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 300:
+        raise ValueError('Enter the hiring employer name')
+    if name_key(value) in UNNAMED_EMPLOYERS:
+        raise ValueError('Enter the confirmed hiring employer’s name')
+    return value.strip()
+
+
 def map_job(state, args, zone, *, provenance=None):
     job = by_id(state['jobs'], args['job_id'])
     if not job or args.get('confirmed') is not True:
@@ -605,9 +613,18 @@ def map_job(state, args, zone, *, provenance=None):
     employer_id = args.get('employer_id')
     existing = employer_link(state, job['id'])
     replace_employer = args.get('replace_employer') is True
-    if existing and (replace_employer or employer_id not in (None, '', existing['employer_id'])):
-        if not replace_employer:
-            raise ValueError('This listing already has a confirmed employer')
+    names = employer_name_ids(employers)
+    typed_name = None
+    if not employer_id and args.get('match_existing_name') is True:
+        typed_name = confirmed_employer_name(args.get('name'))
+        matches = names.get(name_key(typed_name), ())
+        if len(matches) > 1:
+            raise ValueError('Several employers use this name. Choose the intended company from the suggestions.')
+        employer_id = next(iter(matches), None)
+    target_specified = employer_id not in (None, '') or typed_name is not None
+    if existing and target_specified and not replace_employer and employer_id != existing['employer_id']:
+        raise ValueError('This listing already has a confirmed employer')
+    if existing and replace_employer:
         if job['id'] in submission_dates(state) or any(
             row['binding']['job_id'] == job['id'] and row['status'] in HELD
             for row in state.get('submission_attempts', [])
@@ -616,10 +633,9 @@ def map_job(state, args, zone, *, provenance=None):
     employer = by_id(employers, employer_id or (existing and not replace_employer and existing['employer_id']))
     if employer_id and not employer:
         raise ValueError('Choose an existing employer')
-    names = employer_name_ids(employers)
     record_alias = args.get('record_alias') is True
     if record_alias:
-        if provenance or not employer_id:
+        if provenance or not args.get('employer_id'):
             raise ValueError('Choose an existing hiring employer before recording its published alias')
         pending_confirmation = alias_confirmation(job)
         if not pending_confirmation or any(args.get(key) != value for key, value in pending_confirmation.items()):
@@ -637,14 +653,10 @@ def map_job(state, args, zone, *, provenance=None):
         if job_source['kind'] in EMPLOYER_BOARDS:
             source_owner = source_employer(state, job_source['id'])
     if not employer:
-        name = args.get('name') or job['employer']
-        if not isinstance(name, str) or not name.strip() or len(name) > 300:
-            raise ValueError('Enter the hiring employer name')
-        if name_key(name) in UNNAMED_EMPLOYERS:
-            raise ValueError('Enter the confirmed hiring employer’s name')
+        name = typed_name or confirmed_employer_name(args.get('name') or job['employer'])
         if name_key(name) in names:
             raise ValueError('Choose the existing employer or enter a distinct verified name')
-        employer = {'id': uid(), 'name': name.strip(), 'aliases': [], 'source_ids': []}
+        employer = {'id': uid(), 'name': name, 'aliases': [], 'source_ids': []}
         employers.append(employer)
     if source_owner and source_owner != employer['id']:
         raise ValueError('The listing source belongs to another company. Recheck the employer.')

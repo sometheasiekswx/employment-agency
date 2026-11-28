@@ -11,6 +11,7 @@ import re
 import subprocess
 import tempfile
 import shutil
+from . import cover_letters
 from .store import atomic, encode, digest, now
 from .workspaces import inside, city_for, settings, time_zone
 
@@ -30,6 +31,8 @@ def compact(value):
 def filename(original, name, city):
     stem, dot, ext = original.rpartition('.')
     label = {'resume': 'CV', 'cover-letter': 'CoverLetter', 'application': 'Application'}.get(stem)
+    if original == 'application.pdf':
+        label = 'CV-and-CoverLetter'
     return f'{compact(name)}-{label}-{compact(city)}.{ext}' if label else original
 
 
@@ -37,10 +40,23 @@ def record(root, app):
     return json.loads(inside(root, app['folder'] + '/version.json').read_text(encoding='utf-8'))
 
 
+def letter_needs_revision(root, app):
+    mapping = app.get('documents', {})
+    if not app.get('folder') or 'evidence.json' not in mapping or 'cover-letter.pdf' not in mapping:
+        return True
+    try:
+        manifest = record(root, app)
+        evidence = json.loads(inside(root, app['folder'] + '/' + mapping['evidence.json']).read_bytes())
+        return cover_letters.needs_revision(evidence, manifest['files'][mapping['cover-letter.pdf']])
+    except (OSError, ValueError, KeyError):
+        return True
+
+
 def check_submission_version(root, app, job, facts):
     if changed(root, app):
         raise ValueError('Documents changed. Validate a new draft before applying')
-    prepared_job = record(root, app)['job']
+    manifest = record(root, app)
+    prepared_job = manifest['job']
     if any(prepared_job.get(key) != job.get(key) for key in (
         'id', 'title', 'employer', 'location', 'description', 'requirements', 'url'
     )):
@@ -53,6 +69,13 @@ def check_submission_version(root, app, job, facts):
         if (not live.get('confirmed') or live.get('retired') or live.get('conflict')
                 or any(live.get(key) != fact.get(key) for key in ('text', 'association', 'dates'))):
             raise ValueError('Career evidence changed; prepare and review a new tailored version')
+    config = settings(root)
+    if config['require_tailored_cover_letter']:
+        letter_name = app['documents'].get('cover-letter.pdf')
+        if cover_letters.needs_revision(evidence, manifest['files'].get(letter_name)):
+            raise ValueError(cover_letters.REVISION_NEEDED)
+    if config['combine_application_pdfs'] and 'application.pdf' not in app['documents']:
+        raise ValueError('Prepare a new version with the résumé-first application PDF before applying.')
 
 
 def changed(root, app):
@@ -176,18 +199,22 @@ def rewrite_email(files, mapping=None):
         return
     msg = BytesParser(policy=policy.SMTP).parsebytes(files['application.eml'])
     attachments = list(msg.iter_attachments())
-    if len(attachments) != 2:
-        raise ValueError('Email draft must have exactly two PDF attachments')
-    for part, role in zip(attachments, ('resume.pdf', 'cover-letter.pdf')):
-        part.clear_content()
-        part.set_content(files[role], maintype='application', subtype='pdf')
-        part.add_header('Content-Disposition', 'attachment', filename=(mapping or {}).get(role, role))
+    combined_draft = (len(attachments) == 1 and
+                      (attachments[0].get_filename() == 'application.pdf' or
+                       '-CV-and-CoverLetter-' in (attachments[0].get_filename() or '')))
+    if (len(attachments) != 2 and not combined_draft) or any(p.get_content_type() != 'application/pdf' for p in attachments):
+        raise ValueError('Email draft must contain the application PDF or both document attachments')
+    msg.set_payload([part for part in msg.iter_parts() if part not in attachments])
+    roles = ('application.pdf',) if 'application.pdf' in files else ('resume.pdf', 'cover-letter.pdf')
+    for role in roles:
+        msg.add_attachment(files[role], maintype='application', subtype='pdf', filename=(mapping or {}).get(role, role))
     files['application.eml'] = msg.as_bytes()
 
 
 def validate(files, config):
-    from pypdf import PdfReader
+    from pypdf import PdfReader, PdfWriter
     from docx import Document
+    packet = PdfWriter() if config.get('combine_application_pdfs') else None
     for role, limit in [('resume', config['resume_pages']), ('cover-letter', config['cover_letter_pages'])]:
         pdf = files.get(role + '.pdf')
         if not pdf:
@@ -195,8 +222,17 @@ def validate(files, config):
         reader = PdfReader(io.BytesIO(pdf), strict=True)
         if not 1 <= len(reader.pages) <= limit or not any(p.extract_text() for p in reader.pages):
             raise ValueError('PDF has no extractable text or exceeds page limit: ' + role)
+        if packet is not None:
+            for page in reader.pages:
+                packet.add_page(page)
         if role + '.docx' in files:
             Document(io.BytesIO(files[role + '.docx']))
+    if packet is not None:
+        output = io.BytesIO()
+        packet.write(output)
+        files['application.pdf'] = output.getvalue()
+    else:
+        files.pop('application.pdf', None)
     rewrite_email(files)
 
 
@@ -292,7 +328,6 @@ def adopt_edits(root, app, job, identity):
                 name = mapping.get(role + '.' + ext)
                 if name and role + '.' + ext in files and digest(files[role + '.' + ext]) == baseline['files'].get(name):
                     files.pop(role + '.' + ext)
-    validate(files, config)
     # Verify recovery BEFORE writing any result or restoring anything.
     originals = {}
     for name, sha in baseline['files'].items():
@@ -300,6 +335,12 @@ def adopt_edits(root, app, job, identity):
         if digest(body) != sha:
             raise ValueError('Recovery object damaged')
         originals[name] = body
+    if 'cover-letter.pdf' in files and digest(files['cover-letter.pdf']) != baseline['files'].get(mapping.get('cover-letter.pdf')):
+        evidence = json.loads(originals[mapping['evidence.json']]) if 'evidence.json' in mapping else {}
+        cover_letters.record_edit(evidence, files, originals[mapping['cover-letter.pdf']],
+                                  originals.get(mapping.get('cover-letter.docx')))
+        files['evidence.json'] = encode(evidence)
+    validate(files, config)
     result = publish(root, files, job, identity, source='User-edited draft derived from ' + app['folder'])
     for name, body in originals.items():
         atomic(inside(folder, name), body)

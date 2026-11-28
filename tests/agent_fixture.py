@@ -46,9 +46,10 @@ def service(root, *, role_url=TARGET):
     return app, job, profile
 
 
-def destination(service, job, channel, address, *, required=False):
+def destination(service, job, channel, address, *, required=False, instructions=''):
     return service.action('application-destination', {'job_id': job['id'], 'channel': channel, 'value': address,
-        'source_url': TARGET, 'evidence': 'Fictional role instructions', 'confirmed': True, 'required': required})
+        'source_url': TARGET, 'evidence': 'Fictional role instructions', 'confirmed': True, 'required': required,
+        'instructions': instructions})
 
 
 @contextmanager

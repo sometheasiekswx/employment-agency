@@ -216,7 +216,8 @@ async function verifyNoHorizontalOverflow(page, label) {
     );
 
     await actionButton(page, "Apply later").click();
-    await panel(page).getByLabel("Hiring employer name").fill(job.employer);
+    const hiringEmployer = exact(panel(page), "combobox", "Hiring employer");
+    await hiringEmployer.fill(job.employer);
     await actionButton(page, "Confirm employer").click();
     const markedAction = actionButton(page, "Remove from To apply");
     await markedAction.waitFor();
@@ -227,9 +228,20 @@ async function verifyNoHorizontalOverflow(page, label) {
     await choose(page, second).click();
     await actionButton(page, "Apply later").click();
     const employers = await api("company-roles", { job_id: job.id });
-    await panel(page).getByLabel("Hiring employer", { exact: true }).selectOption(employers.employer.id);
+    assert.equal(employers.employer.name, job.employer);
+    await hiringEmployer.fill("Journey");
+    await exact(panel(page), "option", job.employer).waitFor();
+    await hiringEmployer.press("Escape");
+    assert.equal(await hiringEmployer.inputValue(), "Journey");
+    await hiringEmployer.press("ArrowDown");
+    await hiringEmployer.press("Enter");
+    assert.equal(await hiringEmployer.inputValue(), job.employer);
+    assert.equal((await api("company-roles", { job_id: second.id })).employer, null);
     await actionButton(page, "Confirm employer").click();
     await actionButton(page, "Remove from To apply").waitFor();
+    const linkedSecond = await api("company-roles", { job_id: second.id });
+    assert.equal(linkedSecond.employer.id, employers.employer.id);
+    assert.equal(linkedSecond.employers.length, employers.employers.length);
     await actionButton(page, "Close opportunity details").click();
     await exact(page, "button", "To apply").click();
     await page.reload();

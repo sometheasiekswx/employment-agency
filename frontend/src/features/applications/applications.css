@@ -228,6 +228,41 @@
   min-width: 0;
   font-size: 1rem;
 }
+.hiring-employer-field {
+  position: relative;
+}
+.hiring-employer-field [role="listbox"] {
+  position: absolute;
+  z-index: 2;
+  inset-inline: 0;
+  top: 100%;
+  max-height: 6rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid var(--field-border);
+  border-radius: var(--control-radius);
+  background: var(--field);
+  box-shadow: var(--shadow);
+}
+.hiring-employer-field [role="option"] {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.hiring-employer-field [role="option"]:hover,
+.hiring-employer-field [aria-selected="true"] {
+  background: var(--accent-soft);
+}
+.hiring-employer-field [aria-selected="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
 .agent-progress pre,
 .application-receipt pre {
   white-space: pre-wrap;

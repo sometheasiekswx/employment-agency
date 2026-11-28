@@ -105,6 +105,41 @@ RECEIPT = re.compile(r'(?:(?:your )?application (?:was |has been )?(?:successful
                      r'thank you for (?:your application|applying|submitting your application))[.!]?', re.I)
 CONFIRMATION = '[role=status]:visible, h1:visible, h2:visible, [data-application-confirmation]:visible'
 DOCUMENT = re.compile(r'\b(r[eé]sum[eé]|cv|cover[ -]?letter)\b', re.I)
+RESUME_LABEL = re.compile(r'\b(?:r[eé]sum[eé]|cv)\b', re.I)
+COVER_LABEL = re.compile(r'\bcover[ -]?letter\b', re.I)
+UPLOAD_PROMPT = re.compile(r'^\s*(?:please\s+)?(?:(?:upload|attach|select|choose|submit|provide)\s+)?'
+                           r'(?:(?:your|a|an|the|copy of|current|latest|updated|custom|tailored|combined)\s+)*', re.I)
+
+
+def upload_role(label):
+    subject = UPLOAD_PROMPT.sub('', label, count=1).strip()
+    if re.fullmatch(r'application\s+(?:pdf|packet|package)(?:\s*\(\.?pdf\))?\s*[*:]?', subject, re.I):
+        return 'application.pdf'
+    first = DOCUMENT.match(subject)
+    if not first:
+        return None
+    resume = RESUME_LABEL.fullmatch(first.group()) is not None
+    other = (COVER_LABEL if resume else RESUME_LABEL).search(subject, first.end())
+    primary = 'resume.pdf' if resume else 'cover-letter.pdf'
+    if other:
+        between = subject[first.end():other.start()]
+        if re.fullmatch(r'[\s,;:(–-]*(?:only[\s,;:(–-]+)?(?:no|without|do not (?:attach|include|upload))\s+(?:a\s+)?', between, re.I):
+            return primary
+    if re.search(r"\b(?:no|not|without|except|excluding|separate(?:ly)?|don['’]t)\b", subject, re.I):
+        return None
+    if not other:
+        return primary
+    # Only a conjunction between document names describes the document choice.
+    # A later “PDF or DOCX” describes formats and must not change the attachment.
+    if re.search(r'\bor\b', between, re.I):
+        return 'resume.pdf'
+    if not re.search(r'\boptional\b', subject, re.I) and re.search(r'\band\b|[+&]', between, re.I):
+        return 'application.pdf'
+    if re.search(r'\b(?:combined|together|single)\b', label, re.I) and not re.search(r'\boptional\b', subject, re.I):
+        return 'application.pdf'
+    return None
+
+
 FIELD_NAME = re.compile(r'[A-Za-z0-9_.\[\]:-]{1,150}\Z')
 SITE_STATE = re.compile(r'(?:_?csrf(?:middlewaretoken|[_-]?token)?|authenticity_token|_token|'
                         r'(?:form|session|flow|state)[_-]?(?:id|token)|step|state)', re.I)
@@ -205,6 +240,8 @@ class Website:
                                 raise
                             ask(question)
                     sent_documents = submitted_documents | {document['role'] for _, document in uploads}
+                    if 'application.pdf' in sent_documents:
+                        sent_documents.update(('resume.pdf', 'cover-letter.pdf'))
                     if final and ('resume.pdf' not in sent_documents or cover_required and 'cover-letter.pdf' not in sent_documents):
                         raise Help('The site does not confirm all required custom application documents.')
                     data, content_type = encode_form(fields, uploads, form['encoding'])
@@ -261,10 +298,9 @@ class Website:
             if not FIELD_NAME.fullmatch(name) or field['multiple'] or len(value) > 10000:
                 raise Help('A website field uses an unsupported value or input type.')
             if kind == 'file':
-                role = ('cover-letter.pdf' if re.search(r'cover[ -]?letter', label, re.I)
-                        else 'resume.pdf' if DOCUMENT.search(label) else None)
+                role = upload_role(label)
                 accepts = set(part.strip().lower() for part in field['accept'].split(','))
-                if not field['visible'] or not role or (accepts != {''} and not accepts & {'.pdf', 'application/pdf', '*/*'}):
+                if not field['visible'] or role not in documents or (accepts != {''} and not accepts & {'.pdf', 'application/pdf', '*/*'}):
                     raise Help('The site asks for an unsupported file or may be using a stored résumé.')
                 uploads.append((name, documents[role]))
             elif kind == 'hidden' or kind == 'submit':
@@ -304,4 +340,5 @@ class Website:
         payload_names = [name for name, _ in fields + uploads]
         if len(payload_names) != len(set(payload_names)):
             raise Help('The website form repeats field names and cannot bind the exact answers.')
+        uploads.sort(key=lambda item: item[1]['role'] == 'cover-letter.pdf')
         return fields, uploads, used

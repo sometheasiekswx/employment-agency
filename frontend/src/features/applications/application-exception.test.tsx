@@ -8,7 +8,7 @@ import { ApplicationException } from "./application-exception";
 
 const fixture = vi.hoisted(() => {
   const action = vi.fn();
-  return { action, client: { action }, refresh: vi.fn(async () => {}) };
+  return { action, client: { action }, refresh: vi.fn(async () => {}), jobs: [] as Job[] };
 });
 
 vi.mock("@/components/workspace-provider", () => ({
@@ -16,7 +16,7 @@ vi.mock("@/components/workspace-provider", () => ({
     client: fixture.client,
     profileId: "profile-a",
     refresh: fixture.refresh,
-    state: { _workspace: { timezone: "UTC" }, jobs: [] },
+    state: { _workspace: { timezone: "UTC" }, jobs: fixture.jobs },
   }),
 }));
 
@@ -37,7 +37,7 @@ const companies = {
   job_id: listing.id,
   employer: null,
   employers: [
-    { id: "harbour", name: "Fictional Harbour", aliases: [] },
+    { id: "harbour", name: "Fictional Harbour", aliases: ["Port Group"] },
     { id: "other", name: "Fictional Other", aliases: [] },
   ],
   linked_listings: [],
@@ -48,11 +48,13 @@ beforeEach(() => {
   fixture.action.mockReset();
   fixture.refresh.mockReset();
   fixture.refresh.mockResolvedValue(undefined);
+  fixture.jobs.length = 0;
 });
 
-function open(publishedAlias?: string) {
+function open(publishedAlias?: string, initialEmployer?: typeof companies.employers[number]) {
   let company = {
     ...companies,
+    employer: initialEmployer ?? null,
     published_alias: publishedAlias,
     published_alias_proof: publishedAlias ? listing.published_alias_proof : undefined,
   };
@@ -68,7 +70,7 @@ function open(publishedAlias?: string) {
         job={job}
         mode="pending"
         blocker={{
-          code: "employer_unresolved",
+          code: initialEmployer ? "employer_evidence_conflict" : "employer_unresolved",
           message: "Confirm the hiring employer.",
         }}
         onResolved={onResolved}
@@ -80,30 +82,98 @@ function open(publishedAlias?: string) {
     onResolved,
     showListing: (job: Job) => view.rerender(form(job)),
     updateCompany: (job: Job) => {
-      company = { ...companies, published_alias: job.employer, published_alias_proof: job.published_alias_proof };
+      company = { ...company, published_alias: job.employer, published_alias_proof: job.published_alias_proof };
     },
   };
 }
 
+async function chooseEmployer(user: ReturnType<typeof userEvent.setup>, query: string, name: string) {
+  const input = await screen.findByRole("combobox", { name: "Hiring employer" });
+  await user.clear(input);
+  await user.type(input, query);
+  await user.click(screen.getByRole("option", { name }));
+  return input;
+}
+
+it("filters existing companies by name or alias and selects by keyboard without submitting", async () => {
+  const { onResolved } = open();
+  const user = userEvent.setup();
+  const field = await screen.findByRole("combobox", { name: "Hiring employer" });
+  await user.type(field, "pOrT");
+  expect(screen.getByRole("option", { name: "Fictional Harbour" })).toBeVisible();
+  expect(screen.queryByRole("option", { name: "Fictional Other" })).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(field).toHaveValue("pOrT");
+  await user.keyboard("{ArrowDown}{Enter}");
+  expect(field).toHaveValue("Fictional Harbour");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(fixture.action.mock.calls.filter(([op]) => op === "company-map")).toHaveLength(0);
+  await user.click(screen.getByRole("button", { name: "Confirm employer" }));
+  await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+  expect(fixture.action).toHaveBeenCalledWith("company-map", expect.objectContaining({ employer_id: "harbour" }));
+});
+
+it("confirms the entered name when a suggestion is left unselected, even after a previous selection", async () => {
+  const { onResolved } = open(listing.employer);
+  const user = userEvent.setup();
+  const confirm = await screen.findByRole("button", { name: "Confirm employer" });
+  expect(confirm).toBeDisabled();
+  const field = await chooseEmployer(user, "harb", "Fictional Harbour");
+  await user.click(screen.getByRole("checkbox", { name: /verified alias/ }));
+  await user.clear(field);
+  await user.type(field, "   ");
+  expect(confirm).toBeDisabled();
+  await user.type(field, "Fictional  ");
+  expect(screen.getAllByRole("option")).toHaveLength(2);
+  expect(screen.queryByRole("checkbox", { name: /verified alias/ })).toBeNull();
+  await user.click(confirm);
+  await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+  expect(fixture.action).toHaveBeenCalledWith("company-map", expect.objectContaining({
+    job_id: listing.id, name: "Fictional", match_existing_name: true, record_alias: false,
+  }));
+  const payload = fixture.action.mock.calls.find(([op]) => op === "company-map")?.[1];
+  expect(payload).not.toHaveProperty("employer_id");
+});
+
+it("prefills a confirmed employer and clears its vacancy link when correcting the company", async () => {
+  fixture.jobs.push({
+    ...listing, id: "related", title: "Related role", hiring_employer_verified: true,
+    company: { id: "harbour", remaining: 2, cooling: false },
+  });
+  const { onResolved } = open(undefined, companies.employers[0]);
+  const user = userEvent.setup();
+  const field = await screen.findByRole("combobox", { name: "Hiring employer" });
+  expect(field).toHaveValue("Fictional Harbour");
+  await user.selectOptions(screen.getByLabelText("Same vacancy as (optional)"), "related");
+  await user.type(screen.getByLabelText("Requisition ID (optional)"), "REQ-19");
+  await user.clear(field);
+  await user.type(field, "New Company");
+  expect(screen.queryByLabelText("Same vacancy as (optional)")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Confirm employer" }));
+  await waitFor(() => expect(onResolved).toHaveBeenCalledOnce());
+  expect(fixture.action).toHaveBeenCalledWith("company-map", expect.objectContaining({
+    name: "New Company", replace_employer: true, same_job_id: "", requisition: "REQ-19",
+  }));
+});
+
 it("records an explicit published alias and clears agreement when the selected employer changes", async () => {
   const { onResolved } = open(listing.employer);
   const user = userEvent.setup();
-  const employer = await screen.findByRole("combobox", {
-    name: "Hiring employer",
-  });
+  await screen.findByRole("combobox", { name: "Hiring employer" });
   expect(screen.queryByRole("checkbox", { name: /verified alias/ })).toBeNull();
-  await user.selectOptions(employer, "harbour");
+  await chooseEmployer(user, "harb", "Fictional Harbour");
   const first = screen.getByRole("checkbox", {
     name: /published hiring name “Fictional Harbour Group” is a verified alias of Fictional Harbour/,
   });
   expect(first).not.toBeChecked();
   await user.click(first);
   expect(first).toBeChecked();
-  await user.selectOptions(employer, "other");
+  await chooseEmployer(user, "other", "Fictional Other");
   expect(
     screen.getByRole("checkbox", { name: /verified alias of Fictional Other/ }),
   ).not.toBeChecked();
-  await user.selectOptions(employer, "harbour");
+  await chooseEmployer(user, "harb", "Fictional Harbour");
   const returned = screen.getByRole("checkbox", {
     name: /verified alias of Fictional Harbour/,
   });
@@ -129,10 +199,7 @@ it.each([undefined, listing.employer])(
   async (publishedAlias) => {
     const { onResolved } = open(publishedAlias);
     const user = userEvent.setup();
-    await user.selectOptions(
-      await screen.findByRole("combobox", { name: "Hiring employer" }),
-      "harbour",
-    );
+    await chooseEmployer(user, "harb", "Fictional Harbour");
     const alias = screen.queryByRole("checkbox", { name: /verified alias/ });
     if (publishedAlias) expect(alias).not.toBeChecked();
     else expect(alias).toBeNull();
@@ -156,8 +223,7 @@ it.each([undefined, listing.employer])(
 it("loads the new proof for an updated listing without carrying over consent or losing other input", async () => {
   const { onResolved, showListing, updateCompany } = open(listing.employer);
   const user = userEvent.setup();
-  const employer = await screen.findByRole("combobox", { name: "Hiring employer" });
-  await user.selectOptions(employer, "harbour");
+  const employer = await chooseEmployer(user, "harb", "Fictional Harbour");
   await user.click(screen.getByRole("checkbox", { name: /Fictional Harbour Group/ }));
   await user.type(screen.getByRole("textbox", { name: "Requisition ID (optional)" }), "REQ-19");
   updateCompany(refreshed);
@@ -166,7 +232,7 @@ it("loads the new proof for an updated listing without carrying over consent or 
   const latest = await screen.findByRole("checkbox", { name: /Fictional Harbour Company/ });
   expect(latest).not.toBeChecked();
   expect(screen.queryByRole("checkbox", { name: /Fictional Harbour Group/ })).toBeNull();
-  expect(employer).toHaveValue("harbour");
+  expect(employer).toHaveValue("Fictional Harbour");
   expect(screen.getByRole("textbox", { name: "Requisition ID (optional)" })).toHaveValue("REQ-19");
   await user.click(latest);
   await user.click(screen.getByRole("button", { name: "Confirm employer" }));
@@ -186,8 +252,7 @@ it("loads the new proof for an updated listing without carrying over consent or 
 it("submits only the reviewed proof and reloads after a stale confirmation is refused", async () => {
   const { onResolved, showListing, updateCompany } = open(listing.employer);
   const user = userEvent.setup();
-  const employer = await screen.findByRole("combobox", { name: "Hiring employer" });
-  await user.selectOptions(employer, "harbour");
+  const employer = await chooseEmployer(user, "harb", "Fictional Harbour");
   await user.click(screen.getByRole("checkbox", { name: /Fictional Harbour Group/ }));
   await user.type(screen.getByRole("textbox", { name: "Requisition ID (optional)" }), "REQ-19");
   updateCompany(refreshed);
@@ -209,7 +274,7 @@ it("submits only the reviewed proof and reloads after a stale confirmation is re
   );
   expect(fixture.refresh).toHaveBeenCalledOnce();
   expect(await screen.findByRole("checkbox", { name: /Fictional Harbour Company/ })).not.toBeChecked();
-  expect(employer).toHaveValue("harbour");
+  expect(employer).toHaveValue("Fictional Harbour");
   expect(screen.getByRole("textbox", { name: "Requisition ID (optional)" })).toHaveValue("REQ-19");
   expect(onResolved).not.toHaveBeenCalled();
 });

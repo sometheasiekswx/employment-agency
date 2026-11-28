@@ -59,6 +59,16 @@ Prepare one new version after the user's review of the shortlist:
 
 These operations use the same validators as the UI. `local-package` means the app's built-in fact selection and rendering; it needs no model service. It generates a new draft, not a submission. `examples/workflow.json` contains separate sample payloads—do not submit the whole example object as one operation.
 
+### Write and check the cover letter
+
+Read the workspace's writing guide and the actual vacancy. Write a one-page letter in first person. Open with the position and a specific part of the work. Develop one or two confirmed examples in connected paragraphs and close with a brief invitation to talk. Use ordinary punctuation. Read the rendered PDF for unsupported claims, résumé bullets, em dashes and generic wording. [MIT career guidance](https://capd.mit.edu/resources/how-to-write-cover-letters/) · [Yale career guidance](https://ocs.yale.edu/channels/cover-letters-correspondence/)
+
+Pass a top-level `cover_letter` object to `local-package` or `agent-package` with a `paragraphs` array in reading order and a `fact_ids` array of supporting confirmed IDs from this package's selection. Supply the opening, example paragraphs and close. The renderer adds the contact header, greeting and signature. With `agent-package`, the provider's `selection` still contains only fact IDs. The letter can also be revised in the document editor and saved as a new draft. Check the claims against the cited evidence when reviewing prose.
+
+A workspace can enable `require_tailored_cover_letter`. Offline preparation uses a short published requirement and related work examples where the evidence supports a developed paragraph. A working draft or an older letter without verified prose stays unfinished until a suitable new version is prepared. A submitted entry retains its original files and receipts.
+
+With `combine_application_pdfs` enabled, the finished version contains `application.pdf` and the individual PDFs. Use the combined file for email, Telegram or a site explicitly requesting one application PDF. Open the final PDF and confirm that all résumé pages precede the letter. Attach the standalone résumé and letter to their respective named fields. Use only the résumé for a résumé-only field. If separate attachments are required, place the résumé first.
+
 ### When the local server is running
 
 With the server running, use the UI or the protected API. Read `GET /api/state` for the current workspace and token. For local API actions, POST a JSON object to `/api/OPERATION` with `Content-Type: application/json`, the exact app origin and `X-Workspace-Token`. Re-read state and the token after a workspace change. Use a separate CLI process only after stopping the server for that workspace. The hosted pilot requires a signed-in bearer session and validates the configured origin for POST requests.
@@ -205,6 +215,8 @@ When an official site independently identifies the exact hiring employer, record
 To establish that the publishing site belongs to this employer for logo retrieval, include `publisher_evidence` in `company-resolve`, describing how ownership was independently verified. This records separate publisher provenance for the exact source URL, including on an already resolved role. A historical employer-match flag alone is insufficient for branding. A verified employer-owned board relationship or a previously verified official branding page can also establish a branding source. Do not add ownership evidence for a third-party job board merely because it names the employer.
 
 Use `company-roles` with the exact `job_id` and `profile_id` to check remaining slots and the specific unresolved historical employer or date. Use `company-map` after the user confirms an uncertain employer or requisition match. Pass `same_job_id` only for a verified equivalent vacancy. Pass `replace_employer:true` for a deliberate correction of an existing employer link on an unsubmitted, unheld listing. When the user confirms that the role's published label is an alias of the selected employer, pass `record_alias:true`, its `employer_id`, and the exact `published_alias` and `published_alias_proof` returned by `company-roles`. If the evidence changes, reload and ask for confirmation of the current label. Use `company-selection` with the chosen `job_ids` to validate the shortlist against the available slots.
+
+The hiring employer field sends the selected `employer_id` to `company-map`. When the user confirms a typed name, the form sends `name` and `match_existing_name: true`. In one transaction the operation assigns a unique exact name or verified alias, or creates and assigns the new company. A name shared by multiple records requires an explicit selection.
 
 ### Backfill company logos
 

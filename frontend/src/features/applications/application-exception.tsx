@@ -9,8 +9,8 @@ import { employerQueueHref } from "@/features/discover/discovery";
 import { ApiResponseError } from "@/lib/api";
 import { displayDate, errorMessage, safeUrl } from "@/lib/format";
 import type { ApplicationBlocker, Job, RequestData } from "@/lib/models";
+import { HiringEmployerField, employerNameKey, type Employer, type EmployerChoice } from "./hiring-employer-field";
 
-type Employer = { id: string; name: string; aliases?: string[] };
 type Company = {
   job_id?: string;
   published_alias?: string;
@@ -34,7 +34,7 @@ function ConfirmEmployer({
   job,
   onSubmit,
   correctEmployer = false,
-  existingEmployerId,
+  initialEmployer,
   publishedAlias,
   checking,
 }: {
@@ -42,26 +42,24 @@ function ConfirmEmployer({
   job: Job;
   onSubmit: (data: RequestData) => Promise<void>;
   correctEmployer?: boolean;
-  existingEmployerId?: string;
+  initialEmployer?: Employer | null;
   publishedAlias?: { name: string; proof: string };
   checking?: boolean;
 }) {
   const { state } = useWorkspace();
-  const [employer, setEmployer] = useState(existingEmployerId || "");
-  const selectedEmployer = company.employers.find(({ id }) => id === employer);
-  const aliasLabel = publishedAlias?.name.trim().replace(/\s+/g, " ").toLowerCase();
+  const [choice, setChoice] = useState<EmployerChoice>(initialEmployer ?? { name: "" });
+  const selectedEmployer = company.employers.find(({ id }) => id === choice.id);
+  const aliasLabel = publishedAlias && employerNameKey(publishedAlias.name);
   const canRecordAlias =
     selectedEmployer &&
     aliasLabel &&
     ![selectedEmployer.name, ...(selectedEmployer.aliases || [])].some(
-      (name) => name.trim().replace(/\s+/g, " ").toLowerCase() === aliasLabel,
+      (name) => employerNameKey(name) === aliasLabel,
     );
-  const otherListings = state.jobs.filter(
-    (listing) =>
-      listing.id !== job.id &&
-      listing.company?.id === employer &&
-      listing.hiring_employer_verified,
-  );
+  const otherListings = choice.id
+    ? state.jobs.filter((listing) =>
+        listing.id !== job.id && listing.company?.id === choice.id && listing.hiring_employer_verified)
+    : [];
   return (
     <Form
       onSave={async (data) => {
@@ -73,8 +71,9 @@ function ConfirmEmployer({
           : undefined;
         await onSubmit({
           job_id: job.id,
-          employer_id: employer,
-          name: text(data, "name"),
+          ...(choice.id
+            ? { employer_id: choice.id }
+            : { name: choice.name.trim(), match_existing_name: true }),
           requisition: text(data, "requisition"),
           same_job_id: text(data, "same_job_id"),
           ...(correctEmployer ? { replace_employer: true } : {}),
@@ -84,19 +83,9 @@ function ConfirmEmployer({
         });
       }}
     >
-      {company.employers.length > 0 && (
-        <Select
-          label="Hiring employer"
-          value={employer}
-          options={[
-            ["", "Enter a company"],
-            ...company.employers.map(({ id, name }) => [id, name] as const),
-          ]}
-          onChange={(event) => setEmployer(event.currentTarget.value)}
-        />
-      )}
+      <HiringEmployerField employers={company.employers} value={choice} onChange={setChoice} />
       {canRecordAlias && publishedAlias && (
-        <div key={`${employer}:${publishedAlias.proof}`}>
+        <div key={`${selectedEmployer.id}:${publishedAlias.proof}`}>
           <Check
             name="record_alias"
             label={`The published hiring name “${publishedAlias.name}” is a verified alias of ${selectedEmployer.name}.`}
@@ -107,14 +96,6 @@ function ConfirmEmployer({
           </p>
         </div>
       )}
-      {!employer && (
-        <Field
-          label="Hiring employer name"
-          name="name"
-          required
-          maxLength={300}
-        />
-      )}
       <Field
         label="Requisition ID (optional)"
         name="requisition"
@@ -122,7 +103,7 @@ function ConfirmEmployer({
       />
       {otherListings.length > 0 && (
         <Select
-          key={employer}
+          key={choice.id}
           label="Same vacancy as (optional)"
           name="same_job_id"
           options={[
@@ -131,7 +112,7 @@ function ConfirmEmployer({
           ]}
         />
       )}
-      <button disabled={checking}>Confirm employer</button>
+      <button disabled={checking || !choice.name.trim()}>Confirm employer</button>
     </Form>
   );
 }
@@ -238,7 +219,7 @@ function CompanyException({
         <ConfirmEmployer
           company={company}
           job={job}
-          existingEmployerId={company.employer?.id}
+          initialEmployer={company.employer}
           correctEmployer={blocker.code === "employer_evidence_conflict"}
           publishedAlias={publishedAlias}
           checking={checking || proofChanged}

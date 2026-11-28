@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from .store import now, uid, digest, atomic, encode
-from . import companies, imports, sources, matching, documents, providers, packages, master, summaries, editor, run_progress
+from . import companies, cover_letters, imports, sources, matching, documents, providers, packages, master, summaries, editor, run_progress
 from .workspaces import settings, configure, inside
 
 
@@ -326,6 +326,9 @@ class Service:
             app['warnings'] = assessment['hard_conflicts'] + assessment['unknowns']
             if app.get('folder'):
                 app['file_changes'] = packages.changed(self.w.path, app)
+            if (state['_workspace']['require_tailored_cover_letter'] and app['status'] in ('draft', 'reviewed')
+                    and packages.letter_needs_revision(self.w.path, app)):
+                app['warnings'].insert(0, cover_letters.REVISION_NEEDED)
             if app['status'] == 'submitted' and not corrected_submission(app, state):
                 if not app.get('folder') or not app.get('manifest_hash'):
                     app['submission_correction_blocked'] = 'This historical record has no verified canonical version to recover.'
@@ -744,7 +747,8 @@ class Service:
             if not result["eligible_for_preparation"]:
                 raise ValueError("Resolve matching constraints before preparing")
             return self.prepare(
-                job, profile, s["identity"], facts, result, result["fact_ids"][:10]
+                job, profile, s["identity"], facts, result, result["fact_ids"][:10],
+                cover_letter=a.get("cover_letter"),
             )
         if action == "agent-package":
             s = self.state()
@@ -757,7 +761,7 @@ class Service:
                 raise ValueError(
                     "Job is excluded or requires explicit stretch/unknown inclusion"
                 )
-            return self.prepare(j, p, s["identity"], facts, m, ids)
+            return self.prepare(j, p, s["identity"], facts, m, ids, cover_letter=a.get("cover_letter"))
         if action == "run":
             return self.start(a)
         if action == "resume":
@@ -857,6 +861,8 @@ class Service:
         intact = not packages.changed(self.w.path, app) if app.get('folder') else documents.intact(self.w.path / 'packages' / app['id'])
         if status in ('reviewed', 'submitted') and not intact:
             raise ValueError("Files changed; cannot approve")
+        if status == 'reviewed' and settings(self.w.path)['require_tailored_cover_letter'] and packages.letter_needs_revision(self.w.path, app):
+            raise ValueError(cover_letters.REVISION_NEEDED)
         stamp = now()
         if status in ('reviewed', 'submitted') and not app.get('reviewed_at'):
             app['reviewed_at'] = next((c['at'] for c in app.get('comments', []) if c.get('kind') != 'comment' and c.get('status') in ('reviewed', 'submitted')), stamp)
@@ -1667,7 +1673,7 @@ class Service:
         except Exception:
             self.update_run(id, status='failed', note='Run interrupted by an error; inspect inputs and resume')
 
-    def prepare(self, job, profile, identity, facts, m, ids, *, run_id=None):
+    def prepare(self, job, profile, identity, facts, m, ids, *, run_id=None, cover_letter=None):
         from .application_context import without_branding
 
         job = without_branding(job)
@@ -1696,7 +1702,7 @@ class Service:
                 if companies.discovery_status(state, find(state['jobs'], job['id']))['cooling']:
                     raise ValueError('Company is paused')
             p = Path(temp) / 'package'
-            documents.render(p, identity, job, chosen, m, profile.get('template', 'navy'))
+            documents.render(p, identity, job, chosen, m, profile.get('template', 'navy'), cover_letter=cover_letter)
             if config['master_template']:
                 master.render(self.w.path, p, job, chosen, matching.available(self.w.read()["facts"]))
             if master.status(self.w) != current_master:

@@ -23,6 +23,7 @@ import { DemoDraftEditor } from "./demo-draft-editor";
 const fileLabels = {
   "resume.pdf": "CV PDF",
   "cover-letter.pdf": "Cover letter PDF",
+  "application.pdf": "CV and cover letter PDF",
   "resume.docx": "Edit resume (Word)",
   "cover-letter.docx": "Edit cover letter (Word)",
   "resume.tex": "Resume LaTeX",
@@ -84,6 +85,8 @@ export function ApplicationCard({
   const files = Object.entries(fileLabels).filter(
     ([file]) => app.documents?.[file],
   );
+  const primaryFiles = files.filter(([file]) => file.endsWith(".pdf"));
+  const supportingFiles = files.filter(([file]) => !file.endsWith(".pdf"));
   const reviewHistory = app.comments.length > 0 && (
     <details className="application-review-history" open={view === "activity"}>
       <summary>Review history ({app.comments.length})</summary>
@@ -146,10 +149,7 @@ export function ApplicationCard({
           <p className="warning">{app.warnings?.join(" · ")}</p>
         )}
         <div className="editor-actions">
-          {(view === "all"
-            ? (["resume", "cover-letter"] as const)
-            : (["cover-letter"] as const)
-          )
+          {(["resume", "cover-letter"] as const)
             .filter((document) => app.documents?.[`${document}.pdf`])
             .map((document) => (
               <Action
@@ -171,7 +171,7 @@ export function ApplicationCard({
             ))}
         </div>
         <div className="actions">
-          {files.slice(0, 2).map(([file, label]) => (
+          {primaryFiles.map(([file, label]) => (
             <FileLink key={file} id={app.id} name={file}>
               {label}
             </FileLink>
@@ -243,11 +243,11 @@ export function ApplicationCard({
             </details>
           )}
         </details>
-        {files.length > 2 && (
+        {supportingFiles.length > 0 && (
           <details>
             <summary>Supporting files & source evidence</summary>
             <div className="actions">
-              {files.slice(2).map(([file, label]) => (
+              {supportingFiles.map(([file, label]) => (
                 <FileLink key={file} id={app.id} name={file}>
                   {label}
                 </FileLink>

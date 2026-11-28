@@ -191,17 +191,21 @@ def verify_documents(root, application):
     mapping = packages.document_map(manifest)
     if mapping != application.get('documents'):
         raise ValueError('The stored document mapping changed. Validate the application version.')
-    return [{'role': role, 'path': inside(root, application['folder'] + '/' + name).relative_to(root).as_posix(),
-             'sha256': manifest['files'][name]} for role, name in mapping.items()]
+    roles = dict.fromkeys(('resume.pdf', 'cover-letter.pdf', 'application.pdf', *mapping))
+    return [{'role': role, 'path': inside(root, application['folder'] + '/' + mapping[role]).relative_to(root).as_posix(),
+             'sha256': manifest['files'][mapping[role]]} for role in roles if role in mapping]
 
 
 def version_blocker(root, state, job, application):
+    from .cover_letters import REVISION_NEEDED
     if not application or application['status'] not in ('draft', 'reviewed') or application.get('archived'):
         return 'version_required', 'Prepare or choose a current application version'
     try:
         packages.check_submission_version(root, application, job, state['facts'])
     except (OSError, ValueError, KeyError) as exc:
         message = str(exc) if isinstance(exc, ValueError) else 'Application files are missing or unreadable'
+        if message == REVISION_NEEDED:
+            return 'cover_letter_required', message
         if 'Career evidence changed' in message:
             return 'facts_changed', message
         if 'different listing' in message:
@@ -348,6 +352,9 @@ def handoff(service, args):
         f'Workspace: {service.w.path}',
         f'Workspace ID: {service.w.workspace_id}',
         'Read the workspace instructions and the shared app’s docs/agents.md.',
+        'Write a vacancy-specific cover letter in paragraphs, using its actual work and confirmed examples. '
+        'Use the final version’s résumé-first application.pdf for a combined upload, email or Telegram when available. '
+        'Open it to verify the page order. Use the individual PDFs in separately named fields and only the CV in a CV-only field.',
         f'Use application-context on these job_ids in batches of up to {CONTEXT_BATCH_LIMIT}. '
         'Verify workspace_id in every batch. If the local app is stopped, use the shared CLI for the same workspace.',
         'Recheck the live company allowance, exact documents, destination and earlier attempts. '

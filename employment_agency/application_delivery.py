@@ -205,9 +205,15 @@ class Delivery:
         if record['binding'].get('cover_letter'):
             cover = packages.path_for(self.w.path, app, 'cover-letter.pdf')
             binding['cover_letter'] = {'path': cover.relative_to(self.w.path).as_posix(), 'sha256': digest(cover.read_bytes())}
+        if record['channel'] == 'gmail' and 'application.pdf' in app['documents']:
+            binding['application_pdf'] = self.packet_binding(app)
         if binding != record['binding']:
             raise ValueError('The approved résumé/version changed. Cancel and prepare a new attempt')
         return resume
+
+    def packet_binding(self, app):
+        packet = packages.path_for(self.w.path, app, 'application.pdf')
+        return {'path': packet.relative_to(self.w.path).as_posix(), 'sha256': digest(packet.read_bytes())}
 
     def status(self):
         try:
@@ -335,6 +341,8 @@ class Delivery:
         payload = {'job': {'id': job['id'], 'title': job['title'], 'employer': job['employer']},
                    'contact': self.contact(identity)}
         if channel == 'gmail':
+            if 'application.pdf' in app['documents']:
+                binding['application_pdf'] = self.packet_binding(app)
             sender = address(self.mail.sender())
             payload.update({'from': sender, 'to': address(args.get('to', job.get('email', ''))),
                             'subject': bounded(args.get('subject', ''), 500), 'body': bounded(args.get('body', ''), 20000)})
@@ -465,6 +473,9 @@ class Delivery:
                             if digest(data) != cover['sha256']:
                                 raise NeedsUser('The cover letter changed; prepare and review a new attempt')
                             attachments.append({'data': data, 'sha256': cover['sha256'], 'filename': Path(cover['path']).name})
+                        if packet := record['binding'].get('application_pdf'):
+                            path = inside(self.w.path, packet['path'])
+                            attachments = [{'data': path.read_bytes(), 'sha256': packet['sha256'], 'filename': path.name}]
                         payload = record['payload']
                         raw = application_message(record['id'], payload['from'], payload['to'], payload['subject'],
                                                   payload['body'], attachments)

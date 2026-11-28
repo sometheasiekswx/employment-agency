@@ -25,7 +25,9 @@ def approval(service, state, args):
     if not destination:
         raise ValueError('Add the exact employer application URL to the listing first')
     documents = []
-    for role in ('resume.pdf', 'cover-letter.pdf'):
+    for role in ('resume.pdf', 'cover-letter.pdf', 'application.pdf'):
+        if role == 'application.pdf' and role not in version['documents']:
+            continue
         path = packages.path_for(service.w.path, version, role)
         documents.append({'path': path.relative_to(service.w.path).as_posix(),
                           'sha256': digest(path.read_bytes())})
@@ -105,7 +107,7 @@ def start(service, args):
         if blocker := application_context.version_blocker(service.w.path, state, job, version):
             raise ValueError(blocker[1])
         documents = [row for row in application_context.verify_documents(service.w.path, version)
-                     if row['role'] in ('resume.pdf', 'cover-letter.pdf')]
+                     if row['role'] in ('resume.pdf', 'cover-letter.pdf', 'application.pdf')]
         if not any(row['role'] == 'resume.pdf' for row in documents):
             raise ValueError('Choose a version with a verified CV')
         binding = {'job_id': job['id'], 'application_id': version['id'], 'employer_id': link['employer_id'],

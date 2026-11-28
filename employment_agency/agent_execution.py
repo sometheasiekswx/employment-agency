@@ -40,7 +40,24 @@ def destination_binding(role):
 
 
 def document_binding(role):
-    return [entry for entry in role['documents'] if entry['role'] in DOCS]
+    by_role = {entry['role']: entry for entry in role['documents']}
+    return [by_role[name] for name in (*DOCS, 'application.pdf') if name in by_role]
+
+
+def message_documents(documents, instructions):
+    """Use the verified channel's requested format for the two approved documents."""
+    format_phrases = re.split(r'[.!?;\n]+', instructions)
+    separate = [phrase for phrase in format_phrases if re.search(
+        r'\b(?:separate|individual|two)\s+(?:pdfs?|files?|attachments?)\b'
+        r'|\b(?:attach|send|submit|provide)\b.{0,100}\bseparately\b', phrase, re.I)]
+    combined = re.search(r'\b(?:combined|single|one)\s+(?:pdf|file|attachment)\b', instructions, re.I)
+    if (separate and (combined or any(re.search(r"\b(?:no|not|without|never|don['’]t)\b", phrase, re.I) for phrase in separate))
+            or combined and 'application.pdf' not in documents
+            or re.search(r'\b(?:r[eé]sum[eé]|cv)\s+only\b|\b(?:no|without)\s+(?:a\s+)?cover[ -]?letter\b', instructions, re.I)):
+        raise Help('The attachment instructions need clarification before sending the application.')
+    if separate:
+        return [documents[name] for name in DOCS]
+    return [documents['application.pdf']] if 'application.pdf' in documents else [documents[name] for name in DOCS]
 
 
 def get_row(state, collection, identifier):
@@ -48,7 +65,7 @@ def get_row(state, collection, identifier):
 
 
 def cv_dispatched(attempt):
-    return any(document.get('role') == 'resume.pdf' for dispatch in attempt.get('dispatches', [])
+    return any(document.get('role') in ('resume.pdf', 'application.pdf') for dispatch in attempt.get('dispatches', [])
                for document in dispatch.get('documents', []))
 
 
@@ -447,7 +464,10 @@ class AgentExecution:
         if run['application_id']:
             application = role['application'] or {}
             expected = run.get('prepared_manifest_hash', authority['manifest_hash'])
-            if application.get('manifest_hash') != expected or {d['role'] for d in document_binding(role)} != set(DOCS):
+            if application.get('manifest_hash') != expected or not set(DOCS).issubset(d['role'] for d in document_binding(role)):
+                for blocker in role['blockers']:
+                    if blocker['code'] == 'cover_letter_required':
+                        raise Help(blocker['message'])
                 raise Help('The selected application documents changed. Stop and start again with an intact version.')
         return role
 
@@ -463,8 +483,11 @@ class AgentExecution:
         if config['master_template']:
             master_skills = [fact for fact in matching.available(state['facts'])
                              if fact.get('category') in ('skill', 'skills')]
-        return fingerprint([profile, master.status(self.w), master_skills, city_for(role['job'], config),
-                            config['master_template'], config['resume_pages'], config['cover_letter_pages']])
+        inputs = [profile, master.status(self.w), master_skills, city_for(role['job'], config),
+                  config['master_template'], config['resume_pages'], config['cover_letter_pages']]
+        if config['combine_application_pdfs'] or config['require_tailored_cover_letter']:
+            inputs.extend((config['combine_application_pdfs'], config['require_tailored_cover_letter']))
+        return fingerprint(inputs)
 
     def change(self, identifier, **fields):
         with self.w.edit() as state:
@@ -686,15 +709,16 @@ class AgentExecution:
         title = ' '.join(role['job']['title'].split())[:260]
         subject = 'Application for ' + title
         message = f'Hello,\n\nPlease find my CV and cover letter for the {title} role attached.\n\nKind regards,\n{role["identity"].get("name", "")}'
+        attachments = message_documents(documents, target.get('instructions', ''))
         payload = {'kind': 'submit', 'subject': subject, 'message': message, 'sender': expected,
-                   'recipient': destination, 'documents': [{k: doc[k] for k in ('role', 'filename', 'sha256')} for doc in documents.values()]}
+                   'recipient': destination, 'documents': [{k: doc[k] for k in ('role', 'filename', 'sha256')} for doc in attachments]}
         if channel == 'email':
-            raw = application_message(attempt['id'], expected, destination, subject, message, list(documents.values()))
+            raw = application_message(attempt['id'], expected, destination, subject, message, attachments)
             receipt = self.mail.send(raw, before_send=lambda: dispatch({**payload, 'body_sha256': digest(raw)}))
             if receipt.get('provider') != 'gmail' or not receipt.get('message_id'):
                 raise Help('Gmail did not return a verifiable message identifier.')
             return {**receipt, 'recipient': destination, 'sender': expected}
-        receipt = self.telegram.send(destination, expected, message, list(documents.values()), before_send=lambda: dispatch(payload))
+        receipt = self.telegram.send(destination, expected, message, attachments, before_send=lambda: dispatch(payload))
         if (receipt.get('provider') != 'telegram' or receipt.get('recipient') != destination
                 or receipt.get('sender') != expected or not receipt.get('message_id')):
             raise Help('Telegram did not confirm the exact recipient, sender and message.')

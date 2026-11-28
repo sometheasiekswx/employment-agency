@@ -160,6 +160,41 @@ class PendingCompanySlots(TestCase):
         self.assertEqual(attempt['status'], 'handed_off')
         self.assertEqual(self.s.action('company-submission-continue', {'id': attempt['id']})['id'], attempt['id'])
 
+    def test_confirming_a_typed_company_creates_once_and_assigns_both_roles(self):
+        second = self.role('second')
+        gate = Barrier(2)
+
+        def confirm(job):
+            gate.wait()
+            return self.map(job, name='  Fictional Harbour  ', match_existing_name=True,
+                            record_alias=False)['employer_id']
+
+        with ThreadPoolExecutor(2) as executor:
+            first_id, second_id = executor.map(confirm, (self.job, second))
+        self.assertEqual(first_id, second_id)
+        result = self.s.action('company-roles', {'job_id': second['id']})
+        self.assertEqual(result['employer']['name'], 'Fictional Harbour')
+        self.assertEqual([row['id'] for row in result['employers']], [first_id])
+        self.assertEqual({row['id'] for row in result['linked_listings']}, {self.job['id'], second['id']})
+        with self.assertRaisesRegex(ValueError, 'already has a confirmed employer'):
+            self.map(second, name='Another Company', match_existing_name=True)
+        self.assertEqual(self.map(second, name='FICTIONAL  HARBOUR', match_existing_name=True)['employer_id'], first_id)
+
+    def test_typed_verified_alias_reuses_its_owner_and_ambiguous_or_blank_names_do_not_write(self):
+        first_id = self.map()['employer_id']
+        second = self.role('second')
+        with self.w.edit() as state:
+            companies.by_id(state['employers'], first_id)['aliases'].append('Hafen Straße')
+        self.assertEqual(self.map(second, name='HAFEN   STRASSE', match_existing_name=True)['employer_id'], first_id)
+        third = self.role('third')
+        with self.w.edit() as state:
+            state['employers'].append({'id': 'other', 'name': 'Other Company', 'aliases': ['Hafen Straße'], 'source_ids': []})
+        before = self.w.read()
+        for name in ('Hafen Straße', '', '   '):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.map(third, name=name, match_existing_name=True)
+            self.assertEqual(self.w.read(), before)
+
     def test_confirmed_alias_and_equivalent_listings_share_capacity(self):
         employer = self.map(requisition='REQ-1')['employer_id']
         listing = sources.structured_job({

@@ -3,7 +3,7 @@ import base64
 import json
 import tempfile
 from pathlib import Path
-from . import application_context, documents, packages, master
+from . import application_context, cover_letters, documents, packages, master
 from .store import encode, digest, uid, now
 from .workspaces import settings
 
@@ -84,9 +84,13 @@ def edit(service, args, *, save=False):
             if not save:
                 return {'pdf': base64.b64encode(pdf).decode()}
             files = {role: packages.path_for(workspace.path, app, role).read_bytes() for role in app['documents']}
+            previous_pdf = files.get('cover-letter.pdf')
+            previous_word = files.get('cover-letter.docx')
             for ext in ('pdf', 'tex', 'txt', 'docx'):
                 files[stem + '.' + ext] = (p / (stem + '.' + ext)).read_bytes()
             evidence = json.loads(files.get('evidence.json', b'{}'))
+            if stem == 'cover-letter':
+                cover_letters.record_edit(evidence, files, previous_pdf, previous_word)
             evidence.setdefault('manual_edits', []).append({'document':stem, 'at':now(), 'source_version':app['manifest_hash'], 'pdf_sha256':digest(pdf), 'notice':'User-authored document edit; does not confirm or change career facts.'})
             files['evidence.json'] = encode(evidence)
             packages.validate(files, config)  # Also rebuild exact unsent PDF attachments.

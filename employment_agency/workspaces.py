@@ -66,7 +66,8 @@ def inside(root, relative):
 DEFAULTS = {'schema': 1, 'label': 'My career workspace', 'master': 'master/main.tex',
             'demo': False, 'master_template': False, 'timezone': 'UTC', 'preferred_locations': [],
             'location_aliases': {}, 'supplementary_skills': [], 'setup_complete': False,
-            'resume_pages': 2, 'cover_letter_pages': 1, 'backup_paths': []}
+            'resume_pages': 2, 'cover_letter_pages': 1, 'backup_paths': [],
+            'require_tailored_cover_letter': False, 'combine_application_pdfs': False}
 
 
 def validate_backup_paths(root, paths):
@@ -95,7 +96,9 @@ def configure(root, changes):
     if set(changes) - allowed:
         raise ValueError('Unknown workspace setting')
     result.update(changes)
-    if any(not isinstance(result[key], bool) for key in ('master_template', 'setup_complete', 'demo')):
+    if any(not isinstance(result[key], bool) for key in (
+        'master_template', 'setup_complete', 'demo', 'require_tailored_cover_letter', 'combine_application_pdfs'
+    )):
         raise ValueError('Expected boolean workspace settings')
     for key in ('label', 'master', 'timezone'):
         if not isinstance(result[key], str) or len(result[key]) > 500:

@@ -50,6 +50,30 @@ const card = (app = draft) => (
   <ApplicationCard app={app} job={{}} onEdit={vi.fn()} />
 );
 
+it("shows the CV before the letter in Files and links to the combined application", () => {
+  const documents = {
+    "cover-letter.pdf": "letter.pdf",
+    "application.pdf": "packet.pdf",
+    "resume.pdf": "cv.pdf",
+  };
+  render(<ApplicationCard app={{ ...draft, documents }} job={{}} view="files" onEdit={vi.fn()} />);
+  expect(screen.getAllByRole("button", { name: /View \/ edit/ }).map((b) => b.textContent)).toEqual([
+    "View / edit CV", "View / edit cover letter",
+  ]);
+  const pdfs = screen.getAllByRole("link", { name: /PDF$/ });
+  expect(screen.queryByText("Supporting files & source evidence")).not.toBeInTheDocument();
+  expect(pdfs.map((link) => link.getAttribute("href"))).toEqual([
+    "/files/application-a/resume.pdf", "/files/application-a/cover-letter.pdf", "/files/application-a/application.pdf",
+  ]);
+});
+
+it("keeps source evidence under supporting files when an older version has just one PDF", () => {
+  render(card({ ...draft, documents: { "resume.pdf": "cv.pdf", "evidence.json": "evidence.json" } }));
+  const supporting = screen.getByText("Supporting files & source evidence").closest("details")!;
+  expect(within(supporting).getByText("Source evidence")).toBeInTheDocument();
+  expect(within(supporting).queryByText("CV PDF")).not.toBeInTheDocument();
+});
+
 it("guards a pending review before validating external edits and opens the returned draft", async () => {
   const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
   const changed = { ...draft, file_changes: ["resume.pdf"] };

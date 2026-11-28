@@ -72,6 +72,41 @@ class AgentTestWorkspace(unittest.TestCase):
 
 
 class AgentTests(AgentTestWorkspace):
+    def check_combined_delivery(self, channel, recipient):
+        self.service.action('workspace-settings', {'combine_application_pdfs': True})
+        fixture.destination(self.service, self.job, channel, recipient, required=True)
+        result = self.status(self.start(), {'submitted'})
+        state = self.service.w.read()
+        app = state['applications'][0]
+        packet = packages.path_for(self.service.w.path, app, 'application.pdf')
+        if channel == 'email':
+            received, = self.mail.messages[0].iter_attachments()
+            self.assertEqual(received.get_payload(decode=True), packet.read_bytes())
+            self.assertEqual(received.get_filename(), packet.name)
+        else:
+            received, = self.telegram.messages[0][3]
+            self.assertEqual(received['data'], packet.read_bytes())
+        attempt = state['submission_attempts'][0]
+        self.assertEqual([d['role'] for d in attempt['dispatches'][-1]['documents']], ['application.pdf'])
+        self.assertEqual(attempt['document_application_id'], result['application_id'])
+
+    def test_email_dispatches_one_exact_combined_pdf(self):
+        self.check_combined_delivery('email', fixture.EMAIL)
+
+    def test_telegram_dispatches_one_exact_combined_pdf(self):
+        self.check_combined_delivery('telegram', fixture.TELEGRAM)
+
+    def test_confirmed_email_instructions_can_require_separate_pdfs(self):
+        self.service.action('workspace-settings', {'combine_application_pdfs': True})
+        fixture.destination(self.service, self.job, 'email', fixture.EMAIL, required=True,
+                            instructions='Please attach your CV and cover letter as separate PDFs.')
+        self.status(self.start(), {'submitted'})
+        state = self.service.w.read()
+        roles = ['resume.pdf', 'cover-letter.pdf']
+        expected = [packages.path_for(self.service.w.path, state['applications'][0], role).read_bytes() for role in roles]
+        self.assertEqual([part.get_payload(decode=True) for part in self.mail.messages[0].iter_attachments()], expected)
+        self.assertEqual([f['role'] for f in state['submission_attempts'][0]['dispatches'][0]['documents']], roles)
+
     def test_start_is_idempotent_and_bindings_are_exact(self):
         with self.assertRaisesRegex(ValueError, 'request key'):
             self.start(key='')
