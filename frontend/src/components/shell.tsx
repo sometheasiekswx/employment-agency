@@ -3,18 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import {
-  useEffect,
-  useRef,
-  useSyncExternalStore,
-  type FormEvent,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
 import {
   Compass,
   ChevronDown,
   History,
   Search,
+  Plus,
   Settings2,
   HardDrive,
   Cloud,
@@ -29,12 +24,15 @@ import { useDraft } from "./unsaved";
 import { applicationQueues } from "@/features/applications/queues";
 import { WorkspaceSetup } from "@/features/settings/workspace-settings";
 import { PublicPreviewNotice } from "./public-preview-notice";
+import { useWorkspaceNavigation } from "./use-workspace-navigation";
+import "./workspace-navigation.css";
 import type { Profile } from "@/lib/models";
 
 const pages = [
   {
     href: "/discover/",
     label: "Opportunities",
+    compactLabel: "Roles",
     icon: <Compass />,
   },
   {
@@ -46,8 +44,7 @@ const pages = [
   {
     href: "/search/",
     label: "Search preferences",
-    compactLabel: "Preferences",
-    shortLabel: "Prefs",
+    compactLabel: "Prefs",
     icon: <SlidersHorizontal />,
   },
   {
@@ -61,18 +58,6 @@ const pages = [
     icon: <Settings2 />,
   },
 ];
-
-const compactHeaderQuery = "(width < 720px)";
-
-function subscribeToCompactHeader(listener: () => void) {
-  const query = window.matchMedia?.(compactHeaderQuery);
-  query?.addEventListener("change", listener);
-  return () => query?.removeEventListener("change", listener);
-}
-
-function hasCompactHeader() {
-  return window.matchMedia?.(compactHeaderQuery).matches ?? false;
-}
 
 function initials(name: string) {
   return name
@@ -135,11 +120,17 @@ export function Shell({ children }: { children: ReactNode }) {
   const workspaceHeader = useRef<HTMLElement>(null);
   const mobileMenu = useRef<HTMLDetailsElement>(null);
   const keyboardInput = useRef(false);
-  const compactHeader = useSyncExternalStore(
-    subscribeToCompactHeader,
-    hasCompactHeader,
-    () => false,
-  );
+  const {
+    mobile,
+    expanded,
+    dockExpanded,
+    sidebarExpanded,
+    panel,
+    handle,
+    handleEvents,
+    changeExpanded,
+    cancelGesture,
+  } = useWorkspaceNavigation();
   const current = pages.find(({ href }) => href === pathname) || pages[0];
   const isDiscover = current.href === "/discover/";
   const profile = state.profiles.find(({ id }) => id === profileId);
@@ -203,6 +194,7 @@ export function Shell({ children }: { children: ReactNode }) {
       return;
     }
     if (mobileMenu.current) mobileMenu.current.open = false;
+    if (mobile && expanded) changeExpanded(false);
   };
   const searchRoles = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -219,47 +211,52 @@ export function Shell({ children }: { children: ReactNode }) {
       className="workspace-nav nav-hover-group"
       aria-label="Workspace sections"
     >
-      {pages.map(({ href, label, compactLabel, shortLabel, icon }) => (
+      {pages.map(({ href, label, compactLabel, icon }) => (
         <Link
           key={href}
           href={href}
           className="workspace-nav-link nav-item"
-          aria-label={shortLabel ? undefined : label}
+          aria-label={
+            mobile && compactLabel && !expanded
+              ? `${compactLabel}, ${label}`
+              : label
+          }
           aria-current={current.href === href ? "page" : undefined}
+          title={label}
           onNavigate={guardedNavigation}
         >
           <span className="workspace-nav-icon" aria-hidden="true">
             {icon}
           </span>
           <span className="nav-label">
-            <span
-              className={compactLabel ? "workspace-nav-full-label" : undefined}
-            >
-              {label}
+            <span className="workspace-nav-full-label">{label}</span>
+            <span className="workspace-nav-compact-label">
+              {compactLabel ?? label}
             </span>
-            {compactLabel && (
-              <span className="workspace-nav-compact-label" aria-hidden="true">
-                {compactLabel}
-              </span>
-            )}
-            {shortLabel && (
-              <span className="workspace-nav-short-label">
-                {shortLabel}
-              </span>
-            )}
           </span>
-          {shortLabel && (
-            <span className="workspace-nav-accessible-label visually-hidden">
-              {label}
-            </span>
-          )}
         </Link>
       ))}
       <NavHover />
     </nav>
   );
+  const railContext = (
+    <div key="context" className="rail-context" inert={!expanded}>
+      <ProfileContext profile={profile} locations={locations}>
+        <p className="rail-summary">
+          <span>
+            <strong>{state.jobs.length}</strong>{" "}
+            {state.jobs.length === 1 ? "role" : "roles"}
+          </span>
+          <span>
+            <strong>{queueCount}</strong>{" "}
+            {queueCount === 1 ? "application" : "applications"}
+          </span>
+        </p>
+      </ProfileContext>
+    </div>
+  );
   const mobileActions = (
-    <div key="utilities" className="mobile-header-actions">
+    <div className="mobile-header-actions">
       <AppearanceControl />
       <details
         className="mobile-menu"
@@ -311,11 +308,24 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <div
       className="workspace"
+      onDragStartCapture={(event) => {
+        // WebKit can start dragging a link that moves under the original grip position.
+        if (panel.current?.hasAttribute("data-dragging"))
+          event.preventDefault();
+      }}
       onKeyDownCapture={() => {
         keyboardInput.current = true;
       }}
-      onPointerDownCapture={() => {
+      onPointerDownCapture={({ target }) => {
         keyboardInput.current = false;
+        if (
+          mobile &&
+          expanded &&
+          target instanceof Node &&
+          !panel.current?.contains(target)
+        ) {
+          changeExpanded(false);
+        }
       }}
       onFocusCapture={({ target }) => {
         const header = workspaceHeader.current;
@@ -325,16 +335,17 @@ export function Shell({ children }: { children: ReactNode }) {
           !(target instanceof HTMLElement) ||
           !target.closest("main") ||
           target.closest("dialog[open]") ||
-          !window.matchMedia?.("(max-width: 900px)").matches ||
-          getComputedStyle(header).position !== "sticky"
+          !mobile
         )
           return;
+        if (expanded) changeExpanded(false, { animate: false });
         requestAnimationFrame(() => {
           if (document.activeElement !== target) return;
-          // WebKit can leave an in-viewport focus target behind sticky chrome.
+          // Keep keyboard focus clear of both the masthead and the fixed dock.
           const bounds = target.getBoundingClientRect();
-          const top = header.getBoundingClientRect().bottom + 8;
-          const bottom = innerHeight - 8;
+          const top = Math.max(0, header.getBoundingClientRect().bottom) + 8;
+          const dock = panel.current;
+          const bottom = (dock?.getBoundingClientRect().top ?? innerHeight) - 8;
           const offset =
             bounds.top < top
               ? bounds.top - top
@@ -348,9 +359,21 @@ export function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
       <aside
-        ref={workspaceHeader}
+        ref={panel}
         className="workspace-header"
         aria-label="Workspace navigation"
+        data-expanded={expanded}
+        data-dock-expanded={dockExpanded}
+        data-sidebar-expanded={sidebarExpanded}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || event.defaultPrevented) return;
+          const canceled = cancelGesture();
+          if (!canceled && !expanded) return;
+          if (!canceled) changeExpanded(false);
+          handle.current?.focus();
+          event.preventDefault();
+          event.stopPropagation();
+        }}
       >
         <Link
           href="/discover/"
@@ -374,40 +397,62 @@ export function Shell({ children }: { children: ReactNode }) {
             className="brand-wordmark brand-wordmark-light"
             loading="eager"
           />
+          <Image
+            src="/agency-favicon.svg"
+            alt=""
+            width={40}
+            height={40}
+            className="brand-glyph"
+          />
         </Link>
-
-        <div className="rail-context">
-          <ProfileContext profile={profile} locations={locations}>
-            <p className="rail-summary">
-              <span>
-                <strong>{state.jobs.length}</strong>{" "}
-                {state.jobs.length === 1 ? "role" : "roles"}
+        <button
+          ref={handle}
+          type="button"
+          className="workspace-navigation-handle"
+          aria-label={
+            expanded
+              ? "Collapse workspace navigation"
+              : "Expand workspace navigation"
+          }
+          aria-expanded={expanded}
+          aria-controls="workspace-navigation-content"
+          {...handleEvents}
+        >
+          <span className="workspace-navigation-grip" aria-hidden="true" />
+        </button>
+        <div
+          className="workspace-navigation-scroll"
+          id="workspace-navigation-content"
+        >
+          {mobile ? [workspaceNav, railContext] : [railContext, workspaceNav]}
+          <div className="rail-bottom">
+            <div className="rail-identity" inert={!expanded}>
+              <span className="workspace-avatar" aria-hidden="true">
+                {avatar}
               </span>
-              <span>
-                <strong>{queueCount}</strong>{" "}
-                {queueCount === 1 ? "application" : "applications"}
-              </span>
-            </p>
-          </ProfileContext>
-        </div>
-
-        {compactHeader
-          ? [mobileActions, workspaceNav]
-          : [workspaceNav, mobileActions]}
-
-        <div className="rail-bottom">
-          <span className="workspace-avatar" aria-hidden="true">
-            {avatar}
-          </span>
-          <div className="workspace-owner">
-            <strong>{owner}</strong>
-            {workspaceMode}
+              <div className="workspace-owner">
+                <strong>{owner}</strong>
+                {workspaceMode}
+              </div>
+            </div>
+            <div className="desktop-appearance">
+              <AppearanceControl />
+            </div>
           </div>
-          <AppearanceControl />
+          {!isDiscover && (
+            <Link
+              className="workspace-dock-add button secondary"
+              href="/search/#add-opportunity"
+              onNavigate={guardedNavigation}
+              inert={!expanded}
+            >
+              <Plus aria-hidden="true" /> Add opportunities
+            </Link>
+          )}
         </div>
       </aside>
       <div className="workspace-main">
-        <header className="workspace-topbar">
+        <header className="workspace-topbar" ref={workspaceHeader}>
           <div className="page-heading">
             <h1>{current.label}</h1>
             {state._workspace.demo === true && (
@@ -447,16 +492,25 @@ export function Shell({ children }: { children: ReactNode }) {
               </button>
             </form>
           )}
-          {isDiscover && (
-            <Link
-              className="button primary workspace-primary-action"
-              href="/search/#add-opportunity"
-              onNavigate={guardedNavigation}
-            >
-              <Sparkles aria-hidden="true" />
-              Add opportunities
-            </Link>
-          )}
+          <div className="workspace-topbar-actions">
+            {isDiscover && (
+              <Link
+                className="button primary workspace-primary-action"
+                href="/search/#add-opportunity"
+                aria-label="Add opportunities"
+                title="Add opportunities"
+                onNavigate={guardedNavigation}
+              >
+                <Plus className="workspace-add-icon" aria-hidden="true" />
+                <Sparkles
+                  className="workspace-add-decoration"
+                  aria-hidden="true"
+                />
+                <span>Add opportunities</span>
+              </Link>
+            )}
+            {mobileActions}
+          </div>
         </header>
         <div className="desk">
           {client.preview && (

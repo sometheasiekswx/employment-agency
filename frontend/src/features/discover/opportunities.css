@@ -59,6 +59,19 @@
   color: var(--link);
   border-color: var(--accent-border);
 }
+@media (max-width: 900px) {
+  .opportunities-application-filters {
+    gap: 8px;
+    margin-block-end: 4px;
+  }
+  .opportunities-stages button {
+    min-height: 44px;
+    padding-inline: 8px;
+  }
+  .discover-secondary-actions > .agent-instructions {
+    margin-block-end: 0;
+  }
+}
 @media (max-width: 390px) {
   .discover-inspector-actions > .discover-primary {
     flex-basis: 100%;
@@ -241,7 +254,7 @@
   min-width: 0;
 }
 
-.discover-results > .agent-instructions {
+.discover-secondary-actions > .agent-instructions {
   margin-block-end: 0.75rem;
 }
 

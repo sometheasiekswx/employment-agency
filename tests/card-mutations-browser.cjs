@@ -174,19 +174,23 @@ async function scenario(browser, width, check) {
 
     for (const action of ["Apply later", "Remove role"]) {
       await scenario(browser, 390, async ({ page }) => {
-        const city = page.getByRole("combobox", { name: "Filter by city", exact: true });
+        const filters = page.locator(".discover-filters > summary");
+        const city = page.getByRole("combobox", { name: "Location", exact: true });
+        await filters.click();
         await city.waitFor();
         assert.ok(await city.locator('option[value="Cairo"]').count());
+        await filters.click();
         const heading = page.getByRole("heading", { name: "Fictional Cloud", exact: true });
         const before = await heading.boundingBox();
         await card(page).getByTitle(action, { exact: true }).click();
         await gone(page);
         await frames(page);
-        assert.equal(await city.locator('option[value="Cairo"]').count(), 0);
-        assert.ok(await city.isVisible(), "Keep the filter control during a review");
         assert.ok(await card(page, "neighbor").count());
         const after = await heading.boundingBox();
         assert.ok(Math.abs(before.y - after.y) < 1, `${action} keeps the company heading anchored`);
+        await filters.click();
+        assert.ok(await city.isVisible(), "Location remains available in the filter control");
+        assert.equal(await city.locator('option[value="Cairo"]').count(), 0);
       });
     }
     console.log(`PASS ${useWebKit ? "WebKit" : "Chromium"}: closed details, poll overlap, failed refresh, newer two-client reversal, and mobile location stability after save and removal.`);

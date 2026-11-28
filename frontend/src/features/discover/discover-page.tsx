@@ -13,12 +13,14 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   Bookmark,
   ChevronRight,
   CircleMinus,
+  Ellipsis,
   MessageSquare,
   RotateCcw,
   RefreshCw,
@@ -135,6 +137,13 @@ function unassessedRole(job: Job): RankedJob {
 }
 
 const mobileInspectorQuery = "(max-width: 1000px)";
+const compactToolbarQuery = "(max-width: 900px)";
+
+function subscribeToToolbarWidth(listener: () => void) {
+  const query = window.matchMedia(compactToolbarQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
+}
 
 function subscribeToInspectorWidth(listener: () => void) {
   const query = window.matchMedia(mobileInspectorQuery);
@@ -324,13 +333,16 @@ export function DiscoverPage() {
     (applicationView && section === "submitted" && rawStatus !== "submitted")
       ? ""
       : rawStatus;
-  const hasActiveFilters = Boolean(
-    query.trim() ||
-    location ||
-    (statusFilter &&
-      !(section === "submitted" && statusFilter === "submitted")),
-  );
   const includeHistorical = filters.get("history") === "true";
+  const earlierQueuesAvailable = applicationView && !removedView;
+  const boardFilterCount = [
+    location,
+    statusFilter && !(section === "submitted" && statusFilter === "submitted"),
+    employerScope,
+  ].filter(Boolean).length;
+  const activeFilterCount =
+    boardFilterCount + Number(earlierQueuesAvailable && includeHistorical);
+  const hasActiveFilters = Boolean(query.trim() || boardFilterCount);
   const requestedPanel = filters.get("panel");
   const [attempt, setAttempt] = useState(0);
   const [retrying, setRetrying] = useState(false);
@@ -409,7 +421,39 @@ export function DiscoverPage() {
   const [retryAdmissionId, setRetryAdmissionId] = useState("");
   const saving = useRef(new Set<string>());
   const saveErrorNotice = useRef<HTMLDivElement>(null);
+  const compactToolbar = useSyncExternalStore(
+    subscribeToToolbarWidth,
+    () => window.matchMedia(compactToolbarQuery).matches,
+    () => false,
+  );
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const showSearch = !compactToolbar || mobileSearchOpen || Boolean(query);
   const searchInput = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null);
+  const filterDisclosure = useRef<HTMLDetailsElement>(null);
+  const toolsTrigger = useRef<HTMLButtonElement>(null);
+  const toolsPanel = useRef<HTMLDivElement>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!compactToolbar) return;
+    const closeOutsideDisclosures = (event: PointerEvent) => {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      const filters = filterDisclosure.current;
+      if (filters?.open && !filters.contains(target)) filters.open = false;
+      if (
+        mobileToolsOpen &&
+        !toolsTrigger.current?.contains(target) &&
+        !toolsPanel.current?.contains(target)
+      ) {
+        setMobileToolsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOutsideDisclosures);
+    return () =>
+      document.removeEventListener("pointerdown", closeOutsideDisclosures);
+  }, [compactToolbar, mobileToolsOpen]);
   const employerFilter = useRef<HTMLButtonElement>(null);
   const previousEmployerScope = useRef("");
   const submittedStage = useRef<HTMLButtonElement>(null);
@@ -688,14 +732,6 @@ export function DiscoverPage() {
     requestedOffset,
     completedRefresh,
   ]);
-  const [locationPicker, setLocationPicker] = useState(() => ({
-    scope: reviewScope,
-    select: locations.length > 4,
-  }));
-  if (locationPicker.scope !== reviewScope) {
-    // When a card leaves, the options can change without moving the board.
-    setLocationPicker({ scope: reviewScope, select: locations.length > 4 });
-  }
   const rankedGroups = groupOpportunities(loading && !rows.length ? [] : visible).map((group) => {
     const rowsById = new Map(group.roles.map((row) => [row.job.id, row]));
     const picks = new Map<string, string>();
@@ -1092,10 +1128,37 @@ export function DiscoverPage() {
       { q: value, source: value.trim() && scope !== "all" ? scope : "" },
       true,
     );
-  const clearFilters = () => {
-    if (updateFilters({ q: "", location: "", status: "", employer: "" }))
-      searchInput.current?.focus({ preventScroll: true });
+  const focusSearchControl = () => {
+    (showSearch ? searchInput.current : searchTrigger.current)?.focus({
+      preventScroll: true,
+    });
   };
+  const clearFilters = () => {
+    if (
+      updateFilters({
+        q: "",
+        location: "",
+        status: "",
+        employer: "",
+      })
+    )
+      focusSearchControl();
+  };
+  const closeSearch = () => {
+    if (query && !updateSearch("")) return;
+    setMobileSearchOpen(false);
+    searchTrigger.current?.focus({ preventScroll: true });
+  };
+  const openSearch = () => {
+    if (filterDisclosure.current) filterDisclosure.current.open = false;
+    setMobileToolsOpen(false);
+    // Focus within the activation event so Safari can open the software keyboard.
+    flushSync(() => setMobileSearchOpen(true));
+    searchInput.current?.focus({ preventScroll: true });
+  };
+  const showMoreActions = !applicationView;
+  const moreActionsVisible = !compactToolbar || mobileToolsOpen;
+  const refreshMatches = () => setAttempt((value) => value + 1);
 
   const scheduleTriageFocus = (
     adjacent: RankedJob | undefined,
@@ -1337,6 +1400,81 @@ export function DiscoverPage() {
     }
   };
 
+  const earlierQueuesFilter = earlierQueuesAvailable && (
+    <Check
+      name="history"
+      label="Include earlier review queues"
+      checked={includeHistorical}
+      onChange={(event) =>
+        updateFilters({ history: String(event.target.checked) })
+      }
+    />
+  );
+  const searchForm = (
+    <form
+      className="discover-local-search"
+      id="discover-search-form"
+      action="/discover/"
+      method="get"
+      role="search"
+      aria-label="Filter opportunities"
+      onSubmit={(event) => {
+        event.preventDefault();
+        updateSearch(query);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || (!query && !compactToolbar)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (query) {
+          if (compactToolbar) setMobileSearchOpen(true);
+          if (updateSearch(""))
+            searchInput.current?.focus({ preventScroll: true });
+        } else {
+          closeSearch();
+        }
+      }}
+    >
+      <Search size={18} aria-hidden="true" />
+      <label className="visually-hidden" htmlFor="discover-role-search">
+        Filter roles
+      </label>
+      <input
+        ref={searchInput}
+        id="discover-role-search"
+        name="q"
+        type="search"
+        value={query}
+        onChange={(event) => updateSearch(event.target.value)}
+        placeholder="Search all roles"
+        autoComplete="off"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="search"
+      />
+      {query && (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onClick={() => {
+            if (compactToolbar) setMobileSearchOpen(true);
+            if (updateSearch(""))
+              searchInput.current?.focus({ preventScroll: true });
+          }}
+        >
+          <X size={18} aria-hidden="true" />
+        </button>
+      )}
+      <input type="hidden" name="view" value={view} />
+      {employerScope && (
+        <input type="hidden" name="employer" value={employerScope} />
+      )}
+      {location && <input type="hidden" name="location" value={location} />}
+      {statusFilter && (
+        <input type="hidden" name="status" value={statusFilter} />
+      )}
+    </form>
+  );
   const desktopInspector = inspectorOpen && !mobile;
   return (
     <div
@@ -1346,63 +1484,245 @@ export function DiscoverPage() {
       data-searching={searching}
     >
       <div className="discover-results">
-        <div className="discover-controls">
-          <form
-            className="discover-local-search"
-            id="discover-search-form"
-            action="/discover/"
-            method="get"
-            role="search"
-            aria-label="Filter opportunities"
-            onSubmit={(event) => {
-              event.preventDefault();
-              updateSearch(query);
-            }}
-          >
-            <Search size={18} aria-hidden="true" />
-            <label className="visually-hidden" htmlFor="discover-role-search">
-              Filter roles
-            </label>
-            <input
-              ref={searchInput}
-              id="discover-role-search"
-              name="q"
-              type="search"
-              value={query}
-              onChange={(event) => updateSearch(event.target.value)}
-              placeholder="Search all roles"
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              enterKeyHint="search"
-            />
-            {query && (
-              <button
-                type="button"
-                aria-label="Clear search"
-                onClick={(event) => {
-                  if (updateSearch(""))
-                    event.currentTarget.form
-                      ?.querySelector("input")
-                      ?.focus({ preventScroll: true });
-                }}
+        <div
+          className="discover-controls"
+          onKeyDown={(event) => {
+            if (
+              !compactToolbar ||
+              !mobileToolsOpen ||
+              event.defaultPrevented ||
+              event.key !== "Escape" ||
+              (event.target instanceof Element &&
+                event.target.closest("dialog[open]"))
+            ) {
+              return;
+            }
+            event.preventDefault();
+            event.stopPropagation();
+            setMobileToolsOpen(false);
+            toolsTrigger.current?.focus({ preventScroll: true });
+          }}
+        >
+          {!compactToolbar && searchForm}
+          {(!searching || compactToolbar) && (
+            <div className="discover-toolbar">
+              <div
+                className="discover-views nav-hover-group"
+                role="group"
+                aria-label="Opportunity views"
               >
-                <X size={18} aria-hidden="true" />
-              </button>
-            )}
-            <input type="hidden" name="view" value={view} />
-            {employerScope && (
-              <input type="hidden" name="employer" value={employerScope} />
-            )}
-            {location && (
-              <input type="hidden" name="location" value={location} />
-            )}
-            {statusFilter && (
-              <input type="hidden" name="status" value={statusFilter} />
-            )}
-          </form>
-          {searchResults ? (
-            <div className="discover-search-sources" role="group" aria-label="Search sources">
+                {(
+                  [
+                    ["jobs", "Jobs"],
+                    ["to-apply", "To apply"],
+                    ["applications", "Applications"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className="discover-view-button nav-item"
+                    aria-pressed={view === value}
+                    onClick={() => {
+                      if (
+                        updateFilters(
+                          searching
+                            ? { view: value, q: "", source: "" }
+                            : { view: value },
+                        )
+                      ) {
+                        setMobileSearchOpen(false);
+                        setMobileToolsOpen(false);
+                        if (filterDisclosure.current)
+                          filterDisclosure.current.open = false;
+                      }
+                    }}
+                  >
+                    <span className="nav-label">{label}</span>
+                  </button>
+                ))}
+                <NavHover />
+              </div>
+              {!compactToolbar && !applicationView && !removedView && (
+                <Action
+                  className="discover-refresh"
+                  previewAllowed
+                  disabled={loading}
+                  run={async () => refreshMatches()}
+                >
+                  <RefreshCw size={15} />
+                  Refresh matches
+                </Action>
+              )}
+              <div className="discover-toolbar-actions">
+                {compactToolbar && (
+                  <button
+                    ref={searchTrigger}
+                    type="button"
+                    className="discover-search-trigger"
+                    aria-label={showSearch ? "Close search" : "Search"}
+                    aria-expanded={showSearch}
+                    aria-controls={
+                      showSearch ? "discover-search-form" : undefined
+                    }
+                    onClick={showSearch ? closeSearch : openSearch}
+                  >
+                    {showSearch ? (
+                      <X aria-hidden="true" />
+                    ) : (
+                      <Search aria-hidden="true" />
+                    )}
+                  </button>
+                )}
+                <details
+                  ref={filterDisclosure}
+                  className="discover-filters"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) setMobileToolsOpen(false);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !event.currentTarget.open)
+                      return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    event.currentTarget.open = false;
+                    event.currentTarget.querySelector("summary")?.focus();
+                  }}
+                >
+                  <summary
+                    aria-label={
+                      activeFilterCount
+                        ? `Filters (${activeFilterCount} active)`
+                        : "Filters"
+                    }
+                  >
+                    <SlidersHorizontal size={16} aria-hidden="true" />
+                    <span>Filters</span>
+                    {activeFilterCount > 0 && (
+                      <span
+                        className="discover-filter-count"
+                        aria-hidden="true"
+                      >
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </summary>
+                  <div className="discover-filter-panel">
+                    {!applicationView && (
+                      <Select
+                        label="Opportunity state"
+                        value={removedView ? "removed" : "available"}
+                        options={[
+                          ["available", "Available roles"],
+                          ["removed", "Removed roles"],
+                        ]}
+                        onChange={(event) =>
+                          updateFilters({
+                            view:
+                              event.target.value === "removed"
+                                ? "applications"
+                                : "jobs",
+                            section:
+                              event.target.value === "removed" ? "removed" : "",
+                          })
+                        }
+                      />
+                    )}
+                    {!applicationView && profile && (
+                      <Select
+                        label="Profile"
+                        aria-label="Search profile"
+                        value={profileId}
+                        options={state.profiles.map((item) => [
+                          item.id,
+                          item.name,
+                        ])}
+                        onChange={(event) => {
+                          if (setSelectedId(""))
+                            selectProfile(event.target.value);
+                        }}
+                      />
+                    )}
+                    <Select
+                      label="Location"
+                      value={location}
+                      options={[
+                        ["", "All locations"],
+                        ...locations.map((city) => [city, city] as const),
+                      ]}
+                      onChange={(event) =>
+                        updateFilters({ location: event.target.value })
+                      }
+                    />
+                    {(!applicationView || section !== "submitted") && (
+                      <Select
+                        label="Application status"
+                        value={statusFilter}
+                        options={[
+                          ["", "Any status"],
+                          ["new", "New"],
+                          ["draft", "Draft"],
+                          ["reviewed", "Reviewed"],
+                          ["submitted", "Submitted"],
+                        ]}
+                        onChange={(event) => {
+                          const status = event.target.value;
+                          if (status === "submitted" && !removedView) {
+                            const disclosure =
+                              event.currentTarget.closest("details");
+                            focusSubmittedStage.current = true;
+                            const changed = updateFilters(
+                              applicationView
+                                ? { status, section: "submitted" }
+                                : {
+                                    status,
+                                    view: "applications",
+                                    section: "submitted",
+                                  },
+                            );
+                            if (changed && disclosure) disclosure.open = false;
+                            if (!changed) focusSubmittedStage.current = false;
+                          } else {
+                            updateFilters({ status });
+                          }
+                        }}
+                      />
+                    )}
+                    {compactToolbar && earlierQueuesFilter}
+                    <Link href="/search/">
+                      Manage profiles and job sources <ArrowUpRight size={14} />
+                    </Link>
+                  </div>
+                </details>
+                {compactToolbar && showMoreActions && (
+                  <button
+                    ref={toolsTrigger}
+                    type="button"
+                    className="discover-tools-trigger"
+                    aria-label="More actions"
+                    aria-expanded={mobileToolsOpen}
+                    aria-controls={
+                      searching ? undefined : "discover-secondary-actions"
+                    }
+                    onClick={() => {
+                      if (filterDisclosure.current)
+                        filterDisclosure.current.open = false;
+                      setMobileToolsOpen(!mobileToolsOpen);
+                    }}
+                  >
+                    <Ellipsis aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          {compactToolbar && showSearch && searchForm}
+          {searchResults && (
+            <div
+              className="discover-search-sources"
+              role="group"
+              aria-label="Search sources"
+            >
               {opportunitySearchSources.map(([source, label]) => (
                 <button
                   key={source}
@@ -1414,131 +1734,47 @@ export function DiscoverPage() {
                 </button>
               ))}
             </div>
-          ) : (
-          <div className="discover-toolbar">
+          )}
+          {showMoreActions && !searching && (
             <div
-              className="discover-views nav-hover-group"
-              role="group"
-              aria-label="Opportunity views"
+              ref={toolsPanel}
+              id="discover-secondary-actions"
+              className="discover-secondary-actions"
+              hidden={!moreActionsVisible}
             >
-              {(
-                [
-                  ["jobs", "Jobs"],
-                  ["to-apply", "To apply"],
-                  ["applications", "Applications"],
-                ] as const
-              ).map(([value, label]) => (
-                <button
-                  key={value}
-                  type="button"
-                  className="discover-view-button nav-item"
-                  aria-pressed={view === value}
-                  onClick={() => updateFilters({ view: value })}
+              {compactToolbar && !applicationView && !removedView && (
+                <Action
+                  className="discover-mobile-refresh"
+                  previewAllowed
+                  disabled={loading}
+                  run={async () => refreshMatches()}
                 >
-                  <span className="nav-label">{label}</span>
-                </button>
-              ))}
-              <NavHover />
-            </div>
-            {!applicationView && !removedView && (
-              <Action
-                className="discover-refresh"
-                previewAllowed
-                disabled={loading}
-                run={async () => setAttempt((value) => value + 1)}
-              >
-                <RefreshCw size={15} />
-                Refresh matches
-              </Action>
-            )}
-            <details className="discover-filters">
-              <summary>
-                <SlidersHorizontal size={16} />
-                Filters
-              </summary>
-              <div className="discover-filter-panel">
-                {!applicationView && (
-                  <Select
-                    label="Opportunity state"
-                    value={removedView ? "removed" : "available"}
-                    options={[
-                      ["available", "Available roles"],
-                      ["removed", "Removed roles"],
-                    ]}
-                    onChange={(event) =>
-                      updateFilters({
-                        view:
-                          event.target.value === "removed"
-                            ? "applications"
-                            : "jobs",
-                        section:
-                          event.target.value === "removed" ? "removed" : "",
-                      })
+                  <RefreshCw size={15} aria-hidden="true" />
+                  Refresh matches
+                </Action>
+              )}
+              {moreActionsVisible && view === "jobs" && localJourney && (
+                <ResearchInstructions />
+              )}
+              {agentTools && (
+                <>
+                  {moreActionsVisible && (
+                    <ApplicationInstructions
+                      pendingIds={[...pending.keys()]}
+                      jobs={latestJobs}
+                      onOpen={(id) => setSelectedId(id, false, !inspectorOpen)}
+                    />
+                  )}
+                  <AgentQueueProgress
+                    key={workspacePath}
+                    jobs={latestJobs}
+                    onNavigate={(id) =>
+                      setSelectedId(id, false, !inspectorOpen)
                     }
                   />
-                )}
-                {!applicationView && profile && (
-                  <Select
-                    label="Profile"
-                    aria-label="Search profile"
-                    value={profileId}
-                    options={state.profiles.map((item) => [item.id, item.name])}
-                    onChange={(event) => {
-                      if (setSelectedId("")) selectProfile(event.target.value);
-                    }}
-                  />
-                )}
-                <Select
-                  label="Location"
-                  value={location}
-                  options={[
-                    ["", "All locations"],
-                    ...locations.map((city) => [city, city] as const),
-                  ]}
-                  onChange={(event) =>
-                    updateFilters({ location: event.target.value })
-                  }
-                />
-                {(!applicationView || section !== "submitted") && (
-                  <Select
-                    label="Application status"
-                    value={statusFilter}
-                    options={[
-                      ["", "Any status"],
-                      ["new", "New"],
-                      ["draft", "Draft"],
-                      ["reviewed", "Reviewed"],
-                      ["submitted", "Submitted"],
-                    ]}
-                    onChange={(event) => {
-                      const status = event.target.value;
-                      if (status === "submitted" && !removedView) {
-                        const disclosure =
-                          event.currentTarget.closest("details");
-                        focusSubmittedStage.current = true;
-                        const changed = updateFilters(
-                          applicationView
-                            ? { status, section: "submitted" }
-                            : {
-                                status,
-                                view: "applications",
-                                section: "submitted",
-                              },
-                        );
-                        if (changed && disclosure) disclosure.open = false;
-                        if (!changed) focusSubmittedStage.current = false;
-                      } else {
-                        updateFilters({ status });
-                      }
-                    }}
-                  />
-                )}
-                <Link href="/search/">
-                  Manage profiles and job sources <ArrowUpRight size={14} />
-                </Link>
-              </div>
-            </details>
-          </div>
+                </>
+              )}
+            </div>
           )}
         </div>
         {applicationView && !searching && (
@@ -1570,32 +1806,8 @@ export function DiscoverPage() {
                 </button>
               ))}
             </div>
-            {!removedView && (
-              <Check
-                name="history"
-                label="Include earlier review queues"
-                checked={includeHistorical}
-                onChange={(event) =>
-                  updateFilters({ history: String(event.target.checked) })
-                }
-              />
-            )}
+            {!compactToolbar && earlierQueuesFilter}
           </div>
-        )}
-        {view === "jobs" && localJourney && !searching && <ResearchInstructions />}
-        {agentTools && (
-          <>
-            <ApplicationInstructions
-              pendingIds={[...pending.keys()]}
-              jobs={latestJobs}
-              onOpen={(id) => setSelectedId(id, false, !inspectorOpen)}
-            />
-            <AgentQueueProgress
-              key={workspacePath}
-              jobs={latestJobs}
-              onNavigate={(id) => setSelectedId(id, false, !inspectorOpen)}
-            />
-          </>
         )}
         {filters.has("application") && !requestedApplication && (
           <div className="discover-request-error" role="status">
@@ -1626,8 +1838,7 @@ export function DiscoverPage() {
               className="discover-employer-filter"
               aria-label={`Clear company filter: ${scopedEmployerName}`}
               onClick={() => {
-                if (updateFilters({ employer: "" }))
-                  searchInput.current?.focus({ preventScroll: true });
+                if (updateFilters({ employer: "" })) focusSearchControl();
               }}
             >
               {scopedEmployerName} <X size={14} aria-hidden="true" />
@@ -1666,45 +1877,6 @@ export function DiscoverPage() {
         {!inspectorOpen && removal.editor && (
           <div className="discover-removal-inline">{removalEditor}</div>
         )}
-        {!searching && (locationPicker.select ? (
-          <div className="discover-location-select">
-            <Select
-              label="Filter by city"
-              value={location}
-              options={[
-                ["", "All locations"],
-                ...locations.map((city) => [city, city] as const),
-              ]}
-              onChange={(event) =>
-                updateFilters({ location: event.target.value })
-              }
-            />
-          </div>
-        ) : (
-          <div
-            className="discover-location-tabs"
-            role="group"
-            aria-label="Filter roles by location"
-          >
-            <button
-              type="button"
-              aria-pressed={!location}
-              onClick={() => updateFilters({ location: "" })}
-            >
-              All locations
-            </button>
-            {locations.map((city) => (
-              <button
-                key={city}
-                type="button"
-                aria-pressed={location === city}
-                onClick={() => updateFilters({ location: city })}
-              >
-                {city}
-              </button>
-            ))}
-          </div>
-        ))}
         {error && (
           <div className="discover-request-error" role="alert">
             <p>{error}</p>

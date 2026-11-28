@@ -260,7 +260,13 @@ async function checkBrowserIcons(page) {
         feedbackBounds.y + feedbackBounds.height <= 700,
       "Theme feedback fits in the phone viewport",
     );
-    await awaitAppearance(phonePage, "light");
+    await awaitTheme(phonePage, "light");
+    assert.equal(
+      await phonePage.getByRole("link", { name: "Employment Agency — Opportunities", exact: true }).count(),
+      0,
+      "The compact title and controls fit without repeating the brand link",
+    );
+    await phonePage.getByRole("heading", { name: "Opportunities", level: 1, exact: true }).waitFor();
     await phonePage
       .getByRole("navigation", { name: "Workspace sections", exact: true })
       .getByRole("link", { name: "Settings", exact: true })

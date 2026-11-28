@@ -591,9 +591,9 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       [],
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileLabel = page.locator(".workspace-topbar")
-      .getByText("Public demo", { exact: true });
+    const mobileLabel = page.locator(".workspace-topbar .demo-label");
     await mobileLabel.waitFor();
+    assert.equal(await mobileLabel.innerText(), "Public demo");
     await assessPrimary().click();
     const modal = page.getByRole("dialog", {
       name: primary.title,
@@ -620,27 +620,31 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       await page.goto(base + "/discover/?view=all");
       if (width === 320) {
         await mobileLabel.waitFor();
-        const brand = page.getByRole("link", {
-          name: "Employment Agency — Opportunities",
-          exact: true,
-        });
-        const [wordmark, badge, menu] = await Promise.all([
-          brand.boundingBox(),
+        const heading = page.getByRole("heading", { name: "Opportunities", level: 1, exact: true });
+        const [title, badge, actions, theme] = await Promise.all([
+          heading.boundingBox(),
           mobileLabel.boundingBox(),
-          page.locator(".mobile-header-actions").boundingBox(),
+          page.locator(".workspace-topbar-actions").boundingBox(),
+          page.getByRole("button", { name: /Color theme:/ }).boundingBox(),
         ]);
+        assert.equal(await page.getByRole("heading", { level: 1 }).count(), 1);
         assert.ok(
-          wordmark.width >= 160 &&
-            wordmark.x + wordmark.width <= menu.x &&
-            menu.x + menu.width <= width &&
-            Math.abs(wordmark.y - menu.y) < 4,
-          "The narrow public masthead fits the wordmark and controls on one row",
+          title.x >= 0 && title.x + title.width <= actions.x &&
+            actions.x + actions.width <= width && theme.width >= 44 && theme.height >= 44,
+          "The narrow public masthead fits one title beside its actions",
         );
         assert.ok(
           badge.x >= 0 && badge.x + badge.width <= width &&
-            badge.y >= wordmark.y + wordmark.height,
+            badge.y >= title.y + title.height,
           "The public demo badge remains visible in the page heading",
         );
+        const demoInfo = page.getByRole("button", { name: "About this demo", exact: true });
+        const information = page.getByText(/The demo sends no applications/);
+        assert.equal(await information.isVisible(), false);
+        await demoInfo.click();
+        await information.waitFor();
+        await demoInfo.click();
+        await information.waitFor({ state: "hidden" });
       }
       await assessPrimary().click();
       const inspector = page.locator(".discover-inspector");

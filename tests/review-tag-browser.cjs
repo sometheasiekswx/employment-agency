@@ -504,7 +504,7 @@ const {
       await videoTag.waitFor();
       await videoTag.evaluate((node) => {
         const article = node.closest("article");
-        const header = document.querySelector(".workspace-header");
+        const header = document.querySelector(".workspace-topbar");
         window.scrollTo(
           0,
           article.getBoundingClientRect().top +

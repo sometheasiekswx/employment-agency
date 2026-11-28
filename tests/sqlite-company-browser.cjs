@@ -64,8 +64,10 @@ const path = require("node:path");
     } finally {
       await fallbackPage.close();
     }
+    const moreActions = page.getByRole("button", { name: "More actions", exact: true });
     const researchTrigger = page.getByRole("button", { name: "Copy agent instructions", exact: true });
-    await researchTrigger.click();
+    await moreActions.tap();
+    await researchTrigger.tap();
     const prompt = page.getByRole("dialog", { name: "Agent instructions" });
     const research = await prompt.getByRole("textbox", { name: "Prompt" }).inputValue();
     assert.match(research, /^Find five additional eligible hiring companies/);
@@ -80,6 +82,7 @@ const path = require("node:path");
       initial.state._workspace.snapshot.revision, "Copying the handoff must remain read-only");
     await prompt.getByRole("button", { name: "Close agent instructions" }).click();
     assert.ok(await researchTrigger.evaluate((button) => button === document.activeElement));
+    await moreActions.tap();
     await page.getByRole("button", { name: "Assess Platform Engineer at Fictional Harbour" }).first().click();
     const details = page.getByRole("dialog", { name: "Platform Engineer" });
     const detailMark = details.locator(".discover-inspector-company .discover-employer-mark");
@@ -159,8 +162,9 @@ const path = require("node:path");
       url.searchParams.get("employer") === linked.employer.id &&
       !url.searchParams.has("q"));
     await page.getByRole("button", { name: `Clear company filter: ${linked.employer.name}`, exact: true }).waitFor();
+    await moreActions.tap();
     await page.getByText("All To apply (1)", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "Copy agent instructions", exact: true }).click();
+    await researchTrigger.tap();
     const instructionsField = prompt.getByRole("textbox", { name: "Prompt" });
     const instructions = await instructionsField.inputValue();
     assert.match(instructions, /^Apply for these exact roles/);

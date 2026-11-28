@@ -1,7 +1,4 @@
 .public-preview-notice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
   padding: 12px 20px;
   margin: 0 0 18px;
   border: 1px solid var(--accent-border);
@@ -11,7 +8,15 @@
   font-size: 12px;
   line-height: 1.55;
 }
-.public-preview-notice > svg {
+.public-preview-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.public-preview-toggle {
+  display: none;
+}
+.public-preview-body > svg {
   flex-shrink: 0;
   color: var(--accent);
 }
@@ -48,17 +53,42 @@
 .demo-resume-panel textarea {
   width: 100%;
 }
-@media (max-width: 650px) {
+@media (max-width: 900px) {
   .public-preview-notice {
-    flex-wrap: wrap;
-    gap: 8px;
-    padding: 12px;
-    font-size: 11px;
+    margin: 0 0 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
   }
-  .public-preview-notice p {
-    flex-basis: calc(100% - 30px);
+  .public-preview-notice .public-preview-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: var(--control-radius, 8px);
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 500;
+  }
+  .public-preview-toggle[aria-expanded="true"] svg:last-child {
+    transform: rotate(180deg);
+  }
+  .public-preview-body {
+    display: grid;
+    gap: 8px;
+    padding: 0 4px 12px;
+  }
+  .public-preview-body > svg,
+  .public-preview-body[data-expanded="false"] {
+    display: none;
   }
   .public-preview-links {
-    margin-left: 26px;
+    gap: 0 18px;
+  }
+  .public-preview-links a {
+    min-height: 44px;
   }
 }

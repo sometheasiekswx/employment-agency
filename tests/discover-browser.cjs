@@ -228,7 +228,13 @@ const fs = require("node:fs");
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
     assert.deepEqual(
-      desktopAxe.violations.map((violation) => violation.id),
+      desktopAxe.violations.map(({ id, nodes }) => ({
+        id,
+        nodes: nodes.map(({ target, failureSummary }) => ({
+          target,
+          failureSummary,
+        })),
+      })),
       [],
     );
     await page.waitForURL((url) =>

@@ -120,7 +120,11 @@ async function drag(page, control, delta, session) {
       const search = page
         .getByRole("search", { name: "Filter opportunities" })
         .getByRole("searchbox");
+      assert.equal(await search.isVisible(), false);
+      const revealSearch = page.getByRole("button", { name: "Search", exact: true });
+      await revealSearch.tap();
       await search.waitFor({ state: "visible" });
+      assert.ok(await search.evaluate((el) => el === document.activeElement));
       await search.fill("Ember");
       await page.waitForFunction(
         () => document.querySelectorAll(".discover-card").length === 1,
@@ -134,6 +138,9 @@ async function drag(page, control, delta, session) {
       await page.screenshot({
         path: path.join(output, `${label}-mobile-search.png`),
       });
+      await search.press("Escape");
+      await search.waitFor({ state: "hidden" });
+      assert.ok(await revealSearch.evaluate((el) => el === document.activeElement));
       const session =
         engine === chromium ? await context.newCDPSession(page) : null;
       await role.click();
@@ -365,7 +372,7 @@ async function drag(page, control, delta, session) {
       await context.close();
       await video.saveAs(path.join(output, `${label}-journey.webm`));
       console.log(
-        `PASS ${label}: visible live search, clear, grip-only resizing, expanded/peek drag dismissal, backdrop, reduced motion, focus and 320px.`,
+        `PASS ${label}: one-tap live search, clear and close, grip-only resizing, expanded/peek drag dismissal, backdrop, reduced motion, focus and 320px.`,
       );
     } finally {
       await browser.close();

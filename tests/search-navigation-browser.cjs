@@ -150,10 +150,12 @@ const { decideDialog } = require("./browser-dialog.cjs");
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "To apply", exact: true }).click();
     await page.waitForURL((url) => url.searchParams.get("view") === "to-apply");
-    assert.equal(
-      await localSearch.isVisible(),
-      true,
-      "mobile search is visible without opening Filters",
+    assert.equal(await localSearch.isVisible(), false);
+    await page.getByRole("button", { name: "Search", exact: true }).click();
+    await localSearch.waitFor({ state: "visible" });
+    assert.ok(
+      await localSearch.evaluate((element) => element === document.activeElement),
+      "One action opens and focuses mobile search",
     );
     const rankingsBeforeTyping = rankings;
     await localSearch.fill("");

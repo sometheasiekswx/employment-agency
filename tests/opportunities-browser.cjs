@@ -1311,9 +1311,9 @@ const fs = require("node:fs");
       await card(page, targetJob).waitFor();
       for (const view of ["all", "recommended", "saved"]) {
         await page.goto(`${base}/discover/?view=${view}`);
-        await page
-          .locator("button.discover-refresh:enabled")
-          .waitFor({ state: "attached" });
+        await page.getByRole("status")
+          .filter({ hasText: /^\d+ roles? · \d+ compan(?:y|ies)$/ })
+          .waitFor();
         assert.equal(
           await card(page, targetJob).count(),
           0,

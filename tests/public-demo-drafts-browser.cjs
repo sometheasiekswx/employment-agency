@@ -15,7 +15,8 @@ const visitor = "Demo Visitor Privacy Check 71294";
 
 async function prepare(page, role) {
   await page
-    .getByRole("link", { name: "Employment Agency — Opportunities" })
+    .getByRole("navigation", { name: "Workspace sections" })
+    .locator('a[href="/discover/"]')
     .click();
   await page.getByRole("button", { name: role, exact: true }).click();
   const inspector = page.locator(".discover-inspector");
@@ -271,6 +272,8 @@ async function main() {
       const header = page.getByRole("complementary", {
         name: "Public preview information",
       });
+      const about = header.getByRole("button", { name: "About this demo", exact: true });
+      await about.tap();
       await header
         .getByText(snapshot.demo_resume.name + " · Public demo", {
           exact: true,
@@ -282,6 +285,7 @@ async function main() {
           .getAttribute("href"),
         "/demo/master-resume.pdf",
       );
+      await about.tap();
     }
     const role = page.getByRole("button", {
       name: `Assess ${job.title} at ${job.employer}`,

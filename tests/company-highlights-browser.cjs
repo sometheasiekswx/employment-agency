@@ -91,6 +91,8 @@ const path = require("node:path");
       await missing(page).waitFor();
       assert.equal(await visibleRoles(page).count(), 3);
       await screenshot(page, "missing");
+      if (page !== desktop)
+        await page.getByRole("button", { name: "Search", exact: true }).tap();
       await filter(page).fill(roles[0].title);
       await page.waitForFunction(() => document.querySelectorAll(".discover-card").length === 1);
       await page.getByRole("button", { name: "Clear search" }).click();

@@ -86,6 +86,40 @@ it("labels the legacy root as Opportunities while its redirect is loading", () =
   );
 });
 
+it("reveals the dock's full labels and context and returns focus when dismissed", () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    matches: media === "(max-width: 900px)",
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  render(shell());
+  const dock = screen.getByRole("complementary", {
+    name: "Workspace navigation",
+  });
+  const handle = within(dock).getByRole("button", {
+    name: "Expand workspace navigation",
+  });
+  expect(handle).toHaveAttribute("aria-expanded", "false");
+  expect(
+    within(dock).getByRole("link", { name: "Prefs, Search preferences" }),
+  ).toBeInTheDocument();
+  expect(dock.querySelector(".rail-context")).toHaveAttribute("inert");
+
+  fireEvent.keyDown(handle, { key: "ArrowUp" });
+  expect(handle).toHaveAccessibleName("Collapse workspace navigation");
+  expect(handle).toHaveAttribute("aria-expanded", "true");
+  expect(
+    within(dock).getByRole("link", { name: "Search preferences" }),
+  ).toBeInTheDocument();
+  expect(dock.querySelector(".rail-context")).not.toHaveAttribute("inert");
+
+  fireEvent.keyDown(within(dock).getByText("Profile details"), {
+    key: "Escape",
+  });
+  expect(handle).toHaveAttribute("aria-expanded", "false");
+  expect(handle).toHaveFocus();
+});
+
 it("searches Opportunities and respects unsaved changes before navigating", () => {
   fixture.pathname = "/career/";
   render(shell());

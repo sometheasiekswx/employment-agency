@@ -39,6 +39,9 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
       return value;
     }
     const trigger = page.getByRole("button", { name: "Copy agent instructions", exact: true });
+    const more = page.getByRole("button", { name: "More actions", exact: true });
+    const filters = page.locator(".discover-filters > summary");
+    const location = page.getByRole("combobox", { name: "Location", exact: true });
     const rowStyle = () => trigger.evaluate((button) => {
       const row = button.closest(".agent-instructions");
       const { left } = button.getBoundingClientRect();
@@ -55,9 +58,25 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
     });
     const visualWidths = [1440, 390];
     const rowEvidence = {};
-    async function captureRow(board) {
+    async function captureRowsAndCopy(board) {
+      const prompts = [];
+      let desktopLocations;
       for (const width of visualWidths) {
         await page.setViewportSize({ width, height: 930 });
+        await filters.click();
+        const locations = await location.locator("option").allTextContents();
+        assert.ok(locations.includes("All locations"));
+        if (width === 1440) desktopLocations = locations;
+        else assert.deepEqual(locations, desktopLocations);
+        await filters.click();
+        if (width <= 900) {
+          await more.waitFor();
+          assert.equal(await trigger.isVisible(), false);
+          await more.click();
+        }
+        await trigger.waitFor();
+        if (board === "to-apply")
+          await page.getByText("All To apply (3)", { exact: true }).waitFor();
         const style = await rowStyle();
         if (board === "jobs") rowEvidence[width] = style;
         else assert.deepEqual(style, rowEvidence[width]);
@@ -67,8 +86,11 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
             path: path.join(process.env.EA_COPY_SCREENSHOTS, board + "-" + width + ".png"),
           });
         }
+        prompts.push(await copyPrompt());
+        if (width <= 900) await more.click();
       }
       await page.setViewportSize({ width: 1440, height: 930 });
+      return prompts;
     }
     async function copyPrompt() {
       const url = page.url();
@@ -138,8 +160,8 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
     const inspect = (job) => page.getByRole("dialog", { name: job.title, exact: true });
     await page.goto(jobsUrl);
     await company.getByText("2 of 2 selected", { exact: true }).waitFor();
-    await captureRow("jobs");
-    assert.match(await copyPrompt(), /^Find five additional eligible hiring companies/);
+    for (const prompt of await captureRowsAndCopy("jobs"))
+      assert.match(prompt, /^Find five additional eligible hiring companies/);
     assert.equal(await compact.count(), 2);
     assert.equal(await company.getByText("2 of 2 selected", { exact: true }).count(), 1);
     assert.ok(await role(third).isVisible() && await role(fourth).isVisible());
@@ -199,16 +221,19 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
     await page.getByText("All To apply (3)", { exact: true }).waitFor();
     assert.equal(await page.getByRole("button", { name: "Select", exact: true }).count(), 0);
     assert.equal(await page.locator(".discover-card input[type=checkbox]").count(), 0);
-    await captureRow("to-apply");
     const requests = [];
     const captureRequest = (request) => {
       if (request.method() === "POST") requests.push(new URL(request.url()).pathname);
     };
     page.on("request", captureRequest);
-    const instructions = await copyPrompt();
+    const instructions = await captureRowsAndCopy("to-apply");
     page.off("request", captureRequest);
-    assert.deepEqual(requests.filter((request) => request !== "/api/agent-application-status"), ["/api/application-handoff"]);
-    for (const pending of [first, second, otherPending]) assert.ok(instructions.includes(pending.id));
+    assert.deepEqual(
+      requests.filter((request) => request !== "/api/agent-application-status"),
+      visualWidths.map(() => "/api/application-handoff"),
+    );
+    for (const prompt of instructions)
+      for (const pending of [first, second, otherPending]) assert.ok(prompt.includes(pending.id));
     await page.goBack();
     await change.waitFor();
     assert.equal(await compact.count(), 2);

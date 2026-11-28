@@ -544,9 +544,10 @@ const fs = require("node:fs");
       "Closing mobile assessment restores visible focus across packed city groups",
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    await page
-      .getByRole("combobox", { name: "Filter by city" })
-      .selectOption("Helsinki");
+    const filters = page.locator(".discover-filters > summary");
+    await filters.click();
+    await page.getByRole("combobox", { name: "Location", exact: true }).selectOption("Helsinki");
+    await filters.click();
     await page
       .getByRole("button", {
         name: `Assess ${longJob.title} at ${longJob.employer}`,

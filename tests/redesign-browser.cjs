@@ -11,7 +11,7 @@ const fs = require("node:fs");
 const primaryNavigation = (page) =>
   page.getByRole("navigation", { name: "Workspace sections", exact: true });
 const primaryLink = (page, name) =>
-  primaryNavigation(page).getByRole("link", { name, exact: true });
+  primaryNavigation(page).getByRole("link", { name, exact: typeof name === "string" });
 const currentLink = (navigation) =>
   navigation.getByRole("link").and(navigation.locator('[aria-current="page"]'));
 const primaryBounds = (page) =>
@@ -23,7 +23,7 @@ const primaryBounds = (page) =>
 const opportunityViews = (page) =>
   page.getByRole("group", { name: "Opportunity views", exact: true });
 const preferencesLink = (page) =>
-  primaryLink(page, /^(?:Search preferences|Preferences|Prefs)\b/i);
+  primaryLink(page, /^(?:Prefs, )?Search preferences$/);
 const workspaceOptions = (page) => page.getByLabel(/workspace options/i);
 // Let Next finish prefetching before the test replaces the entire document.
 const openPage = (page, url) => page.goto(url, { waitUntil: "networkidle" });
@@ -44,43 +44,37 @@ async function assertCurrentSelection(current) {
     "There is exactly one current control",
   );
   const style = await current.evaluate((control) => {
-    const label = [...control.querySelectorAll(".nav-label")].find(
-      (node) => node.getClientRects().length,
-    );
-    const mark = getComputedStyle(label, "::after");
+    const css = getComputedStyle(control);
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const pixel = canvas.getContext("2d");
+    pixel.fillStyle = css.backgroundColor;
+    pixel.fillRect(0, 0, 1, 1);
     return {
-      text: getComputedStyle(label).color,
-      fill: getComputedStyle(control).backgroundColor,
-      mark: mark.borderBottomColor,
-      markWidth: parseFloat(mark.width),
-      markHeight: parseFloat(mark.borderBottomWidth),
-      width: control.getBoundingClientRect().width,
-      height: control.getBoundingClientRect().height,
+      fill: css.backgroundColor,
+      rgba: Array.from(pixel.getImageData(0, 0, 1, 1).data),
+      radius: css.borderRadius,
+      underline: getComputedStyle(control.querySelector(".nav-label"), "::after").borderBottomWidth,
       forcedColors: matchMedia("(forced-colors: active)").matches,
+      outline: css.outlineStyle,
+      border: css.borderStyle,
     };
   });
-  assert.match(
-    style.fill,
-    /^rgba\(\d+, \d+, \d+, 0\)$/,
-    "Selection has no full-item fill",
-  );
-  assert.equal(style.mark, style.text, "Current text matches the underline");
-  assert.ok(
-    style.markWidth > 0 &&
-      style.markWidth < style.width / 2 &&
-      style.markHeight > 0 &&
-      style.markHeight < style.height / 4,
-    "The current control has a short underline",
-  );
-  if (!style.forcedColors) {
-    const color = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(style.text);
-    assert.ok(color, "Current text has a solid color");
-    const [red, green, blue] = color.slice(1).map(Number);
+  assert.equal(style.radius, "8px", "Selection is an 8px tile");
+  assert.equal(style.underline, "0px", "Selection does not underline the label");
+  const [red, green, blue, alpha] = style.rgba;
+  if (style.forcedColors) {
     assert.ok(
-      blue > red && red > green,
-      "Current text has a lavender or purple color",
+      alpha > 0 || style.outline !== "none" || style.border !== "none",
+      "Forced colors preserves a visible selection",
+    );
+  } else {
+    assert.ok(
+      blue > red && red > green && alpha > 0,
+      `The whole current control has a visible lavender fill (${style.fill})`,
     );
   }
+  return style.fill;
 }
 
 async function awaitHover(layer, target) {
@@ -199,7 +193,14 @@ async function checkHover(
     "Navigation does not render to canvas",
   );
   await awaitNoHover(page, group);
-  await assertCurrentSelection(current);
+  const activeFill = await assertCurrentSelection(current);
+  await current.hover();
+  await awaitHover(layer, current);
+  assert.equal(
+    await assertCurrentSelection(current),
+    activeFill,
+    "The current tile stays lavender while hovered",
+  );
   await first.hover();
   await awaitHover(layer, first);
   const style = await layer.evaluate((node) => {
@@ -272,7 +273,11 @@ async function checkHover(
     currentText,
     "Hover preserves the current selection",
   );
-  await assertCurrentSelection(current);
+  assert.equal(
+    await assertCurrentSelection(current),
+    activeFill,
+    "Hovering another item preserves the current tile",
+  );
   assert.deepEqual(
     await bounds(group, role),
     previous,
@@ -307,21 +312,23 @@ async function checkHover(
 }
 
 async function checkCompactNavigation(page, width) {
-  const header = await page.locator(".workspace-header").boundingBox();
+  const dock = await page.locator(".workspace-header").boundingBox();
   const navigation = await primaryNavigation(page).boundingBox();
-  const viewportWidth = await page.evaluate(
-    () => document.documentElement.clientWidth,
-  );
+  const { height, width: viewportWidth } = await page.evaluate(() => ({
+    height: innerHeight,
+    width: document.documentElement.clientWidth,
+  }));
   assert.ok(
     navigation.x >= 0 && navigation.x + navigation.width <= viewportWidth,
     `Primary navigation remains within ${width}px`,
   );
   assert.ok(
-    navigation.y >= header.y &&
-      navigation.y + navigation.height <= header.y + header.height + 1 &&
-      header.y < 10 &&
-      header.height <= 156,
-    `Navigation remains inside the masthead at ${width}px`,
+    dock.y + dock.height >= height - 1 &&
+      dock.y + dock.height <= height + 1 &&
+      dock.height <= 96 &&
+      navigation.y >= dock.y &&
+      navigation.y + navigation.height <= height + 1,
+    `The compact dock sits at the bottom at ${width}px`,
   );
   const links = await primaryBounds(page);
   assert.equal(links.length, 5);
@@ -490,8 +497,8 @@ async function checkViewSpacing(page, width) {
         }
         if (width <= 900 && routePath === "/search/") {
           const options = workspaceOptions(page);
-          const header = page.locator(".workspace-header");
-          const add = header.getByRole("link", {
+          const masthead = page.locator(".workspace-topbar");
+          const add = masthead.getByRole("link", {
             name: "Add opportunities",
             exact: true,
           });
@@ -633,8 +640,8 @@ async function checkViewSpacing(page, width) {
       .waitFor();
     await page.screenshot({ path: `${review}/desktop.png` });
     const navigation = primaryNavigation(page);
-    const career = primaryLink(page, "Career profile");
-    const opportunities = primaryLink(page, "Opportunities");
+    const career = primaryLink(page, /^(?:Profile, )?Career profile$/);
+    const opportunities = primaryLink(page, /^(?:Roles, )?Opportunities$/);
     const history = primaryLink(page, "History");
     const settings = primaryLink(page, "Settings");
     await openPage(page, url + "/discover/");
@@ -727,14 +734,11 @@ async function checkViewSpacing(page, width) {
       await checkViewSpacing(page, width);
       if (width <= 900) {
         await checkCompactNavigation(page, width);
-        if (width <= 414) {
-          const label = (
-            await preferencesLink(page).locator(".nav-label").innerText()
-          ).trim();
-          assert.match(label, /^(?:Prefs|Preferences)$/);
-          if (width === 320) assert.equal(label, "Prefs");
-          if (width === 390) assert.equal(label, "Preferences");
-        }
+        assert.equal(
+          await preferencesLink(page).locator(".nav-label").innerText(),
+          "Prefs",
+          "The slim dock displays the short label for Search preferences",
+        );
       }
       assert.equal(
         await page.evaluate(
@@ -746,10 +750,8 @@ async function checkViewSpacing(page, width) {
     }
     await page.mouse.move(0, 0);
     await awaitNoHover(page, views);
-    const brand = page.getByRole("link", {
-      name: "Employment Agency — Opportunities",
-      exact: true,
-    });
+    const skip = page.getByRole("link", { name: "Skip to content", exact: true });
+    const handle = page.getByRole("button", { name: "Expand workspace navigation", exact: true });
     // macOS WebKit's Option-Tab includes links in sequential keyboard focus.
     const tabKey =
       usesWebKit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
@@ -761,16 +763,14 @@ async function checkViewSpacing(page, width) {
             requestAnimationFrame(() => requestAnimationFrame(resolve)),
           ),
       );
-      await brand.focus();
-      await page.keyboard.press(tabKey);
-      const next =
-        width < 720
-          ? page.getByRole("button", { name: /Color theme:/ })
-          : opportunities;
-      assert.ok(
-        await next.evaluate((control) => control === document.activeElement),
-        `Keyboard order follows the header layout at ${width}px`,
-      );
+      await skip.focus();
+      for (const target of [handle, opportunities, career, preferencesLink(page), history, settings]) {
+        await page.keyboard.press(tabKey);
+        assert.ok(
+          await target.evaluate((control) => control === document.activeElement),
+          `Keyboard order follows the dock at ${width}px`,
+        );
+      }
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -896,18 +896,16 @@ async function checkViewSpacing(page, width) {
     );
     await page.evaluate(() => (document.documentElement.style.fontSize = ""));
     await page.setViewportSize({ width: 1440, height: 900 });
+    await page
+      .getByRole("button", { name: "Collapse workspace navigation", exact: true })
+      .waitFor();
     await page.locator(".rail-context").waitFor();
     await page.evaluate(
       () => (document.documentElement.style.fontSize = "200%"),
     );
     const disclosure = page.locator(".rail-context summary");
-    await disclosure.focus();
-    await page.keyboard.press("Enter");
-    assert.ok(
-      await page
-        .locator(".rail-context details")
-        .evaluate((details) => details.open),
-    );
+    await disclosure.press("Enter");
+    await page.locator(".rail-context details[open]").waitFor();
     const collisions = await page
       .locator(".rail-context dl > div")
       .evaluateAll((rows) =>
@@ -1011,7 +1009,7 @@ async function checkViewSpacing(page, width) {
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: six workspace views at five widths, dark brand tokens, WCAG axe checks, separate current underline and gliding hover, stable targets, workspace options, touch, forced colors, reduced motion, modified links, keyboard/draft guard and 200% text.",
+      "PASS: six workspace views at five widths, dark brand tokens, WCAG axe checks, persistent active tiles and gliding gray hover, stable targets, workspace options, touch, forced colors, reduced motion, modified links, keyboard/draft guard and 200% text.",
     );
   } finally {
     await browser.close();

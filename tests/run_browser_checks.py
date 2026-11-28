@@ -99,6 +99,8 @@ if __name__ == '__main__':
         browser('search-navigation-browser.cjs', url)
         browser('application-navigation-browser.cjs', url)
     with fixture('serve_concept_fixture.py') as url:
+        browser('snap-navigation-browser.cjs', url)
+    with fixture('serve_concept_fixture.py') as url:
         browser('motion-browser.cjs', url)
         browser('mobile-workspace-browser.cjs', url)
     with fixture('serve_concept_fixture.py') as url:

@@ -261,6 +261,7 @@ async function mobile(page, note, zero) {
   const start_ms = Date.now() - zero;
   note('Mobile company shortlist');
   await wait(page, 1000);
+  await page.getByRole('button', { name: 'Search', exact: true }).tap();
   const search = page.getByRole('search', { name: 'Filter opportunities' }).getByRole('searchbox');
   await search.pressSequentially('Anti-Scam', { delay: 120 });
   await page.waitForFunction(() => document.querySelectorAll('.discover-card').length === 1);
