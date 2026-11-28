@@ -28,7 +28,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: fixture.push }),
 }));
 vi.mock("next/image", () => ({ default: () => null }));
-vi.mock("./react-bits/gooey-selection", () => ({ GooeySelection: () => null }));
 
 const shell = () => (
   <Shell>

@@ -27,7 +27,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("./react-bits/dock", () => ({ default: () => null }));
 
 const state = (path = "/fictional-workspace"): WorkspaceState => ({
   identity: { name: "Fictional Candidate" },

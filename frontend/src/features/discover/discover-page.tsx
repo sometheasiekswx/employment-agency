@@ -41,7 +41,7 @@ import { CompanySubmission } from "@/features/applications/company-submission";
 import { SubmissionRecord } from "@/features/applications/submission-records";
 import { RoleAgentWork } from "@/features/applications/agent-application";
 import { Action, Check, Select } from "@/components/controls";
-import { GooeySelection } from "@/components/react-bits/gooey-selection";
+import { NavHover } from "@/components/nav-hover";
 import { useWorkspace } from "@/components/workspace-provider";
 import {
   applicationRoleId,
@@ -1417,14 +1417,10 @@ export function DiscoverPage() {
           ) : (
           <div className="discover-toolbar">
             <div
-              className="discover-views"
+              className="discover-views nav-hover-group"
               role="group"
               aria-label="Opportunity views"
             >
-              <GooeySelection
-                selectedKey={view}
-                activeSelector={'button[aria-pressed="true"]'}
-              />
               {(
                 [
                   ["jobs", "Jobs"],
@@ -1435,14 +1431,14 @@ export function DiscoverPage() {
                 <button
                   key={value}
                   type="button"
-                  className="discover-view-button"
+                  className="discover-view-button nav-item"
                   aria-pressed={view === value}
                   onClick={() => updateFilters({ view: value })}
                 >
-                  {label}
-                  <span aria-hidden="true" data-gooey-anchor="" />
+                  <span className="nav-label">{label}</span>
                 </button>
               ))}
+              <NavHover />
             </div>
             {!applicationView && !removedView && (
               <Action

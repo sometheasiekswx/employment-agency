@@ -25,22 +25,10 @@
   margin-bottom: 18px;
 }
 .discover-screen .discover-views {
-  --gooey-gutter: 14px;
-  --gooey-fill: #796587;
-  --gooey-ink: #f8efff;
-  position: relative;
-  isolation: isolate;
   flex: 1;
   gap: 2px;
 }
-:root[data-theme="light"] .discover-views {
-  --gooey-fill: #9986a6;
-  --gooey-ink: #291a32;
-}
 .discover-views .discover-view-button {
-  -webkit-tap-highlight-color: transparent;
-  position: relative;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -48,45 +36,11 @@
   min-height: 44px;
   padding: 7px 13px;
   border: 0;
-  border-radius: 999px;
   color: var(--discover-muted);
   background: transparent;
   font-size: 0.875rem;
   font-weight: 500;
-}
-.discover-views button.discover-view-button:hover {
-  color: var(--ink);
-}
-.discover-views button.discover-view-button[aria-pressed="true"] {
-  color: var(--gooey-ink);
-}
-.discover-views [data-gooey-anchor] {
-  position: absolute;
-  z-index: -1;
-  inset: 6px 0;
-  border-radius: 999px;
-  pointer-events: none;
-}
-.discover-views [aria-pressed="true"] [data-gooey-anchor] {
-  background: var(--gooey-fill);
-}
-@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .discover-views[data-gooey-animating] button.discover-view-button[aria-pressed="true"] {
-    color: var(--ink);
-  }
-  .discover-views[data-gooey-rendering] [data-gooey-anchor] {
-    background: transparent;
-  }
-}
-@media (forced-colors: active) {
-  .discover-views button.discover-view-button[aria-pressed="true"] {
-    color: HighlightText;
-    forced-color-adjust: none;
-  }
-  .discover-views [aria-pressed="true"] [data-gooey-anchor] {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
+  transition: none;
 }
 .discover-screen .discover-refresh,
 .discover-filters > summary {

@@ -28,7 +28,7 @@ Application adaptations use the existing Lucide Bell through the icon slot, site
 
 ## Navigation
 
-Workspace navigation and Opportunity views use the Classic preset from the [deployed React Bits GooeyNav preview](https://reactbits.dev/components/gooey-nav). Its WebGL2 shader, 15-particle transfer, spring settling and hover interpolation match [revision 26cf51f7874aeb31aa9eb463648f3221865dbc11](https://github.com/DavidHDev/react-bits/tree/26cf51f7874aeb31aa9eb463648f3221865dbc11/src/ts-default/Components/GooeyNav). The renderer measures the app’s controls and uses its colour tokens. Native links expose `aria-current` and retain the draft guard. View buttons use `aria-pressed`. Both show an immediate selection for reduced motion, forced colours and browsers without WebGL2. The upstream MIT + Commons Clause licence ships with the application in [react-bits-gooey-nav.txt](../frontend/public/licenses/react-bits-gooey-nav.txt).
+Workspace links and Opportunity view buttons share a small pointer highlight built with React and CSS. The links use native navigation and preserve the unsaved-edit guard. Their current state uses `aria-current`, and view buttons expose `aria-pressed`.
 
 The frontend pins Motion 14.9.0 (MIT) and Lucide React 1.65.0 (ISC/MIT notices as distributed). The app imports selected icons. Their notices and Motion's transitive animation packages' notices ship under `frontend/public/licenses/`.
 

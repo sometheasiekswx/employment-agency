@@ -56,7 +56,7 @@ rounded:
   badge: "5px"
   field: "8px"
   button: "8px"
-  navigation: "10px"
+  navigation: "8px"
   surface: "14px"
   dialog: "16px"
 spacing:
@@ -103,7 +103,7 @@ Apply later and Remove preserve surviving companies' columns and role order duri
 
 Company headers and opened role details show the verified mark at its natural proportions on the current surface. Missing marks use initials. Full cards start with the title and place Remove above Apply later when both actions are available. Location, work model and status wrap below the title. Cards keep disclosed pay, evidence notes and substantive blockers. The generic work-rights and sponsorship reminder appears in opened details. The profile chooser remains in Filters.
 
-At 900px and below the rail becomes a compact header. A left-aligned text navigation row sits beneath the Agency wordmark on phones and joins the wordmark and utilities in a single row on wider tablets. All five destinations stay visible, with shorter Profile and Search labels where space is tight. An inset lavender capsule in dark mode and violet capsule in light mode highlight the current destination. Links wrap at larger text sizes. Add opportunities appears beside the Opportunities title across viewports and in Workspace options on other compact screens. Workspace options also opens the active profile details. The header observes the top and side safe areas and scrolls with the page in short viewports. Discover review uses a modal sheet with collapse, expand and close controls, preserved shortlist position and restored focus. Other pages retain readable stacked content. Long text and 200% text resizing must not create page-wide horizontal overflow.
+At 900px and below the rail becomes a compact header. A left-aligned text navigation row sits beneath the Agency wordmark on phones and joins the wordmark and utilities in a single row on wider tablets. All five destinations stay visible. Compact layouts use Profile and Preferences, shortening Preferences to Prefs on the narrowest screens. Accent text and a short underline mark the current destination in both themes. Links wrap at larger text sizes. Add opportunities appears beside the Opportunities title across viewports and in Workspace options on other compact screens. Workspace options also opens the active profile details. The header observes the top and side safe areas and scrolls with the page in short viewports. Discover review uses a modal sheet with collapse, expand and close controls, preserved shortlist position and restored focus. Other pages retain readable stacked content. Long text and 200% text resizing must not create page-wide horizontal overflow.
 
 Opportunity review changes to the existing modal sheet at 1000px, before the rail collapses, because narrower desktop windows cannot fit a readable shortlist beside a detail panel. Between 901px and 1000px the sheet is bounded to 36rem at the right edge; phones retain the full-width sheet.
 
@@ -125,7 +125,7 @@ The document editor remains a native modal dialog with contained scrolling, corr
 
 ## Motion and accessibility
 
-Workspace navigation and the three Opportunity views use the Classic motion from React Bits GooeyNav. Liquid leaves the previous selection in particles and gathers behind the destination. Each link or button keeps a fixed hit area. Reduced motion, forced colors and browsers without WebGL2 use a static selected pill. Opportunity review adds an expressive arrival from the shortlist: a spring-driven desktop inspector and mobile sheet, quicker dismissal, and a short content transition when pointer users select another opportunity. Mobile expansion uses a bounded content-continuity cue while the native sheet reaches its final height immediately, keeping persistent actions reachable. Repeated keyboard navigation remains immediate.
+In workspace navigation and the three Opportunity views, one neutral gray background follows the pointer between controls. The current page or view keeps its lavender text and short underline as the pointer moves. Hover backgrounds and keyboard focus use the same 8px corners as Add opportunities. Each control keeps its full hit area. Touch selects on tap, and reduced motion makes hover feedback immediate. Opportunity review adds an expressive arrival from the shortlist: a spring-driven desktop inspector and mobile sheet, quicker dismissal, and a short content transition when pointer users select another opportunity. Mobile expansion uses a bounded content-continuity cue while the native sheet reaches its final height immediately, keeping persistent actions reachable. Repeated keyboard navigation remains immediate.
 
 Bookmark icons acknowledge confirmed changes without changing button geometry. Existing success and error live regions remain in place and announce immediately; save feedback has a short upward reveal and errors use opacity without a shake. Replaced feedback cancels previous motion. Reduced-motion preferences are observed live in JavaScript and CSS, with static final states. Entry, exit and expansion motion must cancel on reversal, preference changes, keyboard input or unmount. No delayed animation may close a newly selected opportunity.
 

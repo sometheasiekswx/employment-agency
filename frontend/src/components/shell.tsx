@@ -22,8 +22,8 @@ import {
   Sparkles,
   UserRound,
 } from "lucide-react";
-import Dock from "./react-bits/dock";
 import { AppearanceControl } from "./appearance-control";
+import { NavHover } from "./nav-hover";
 import { useWorkspace } from "./workspace-provider";
 import { useDraft } from "./unsaved";
 import { applicationQueues } from "@/features/applications/queues";
@@ -35,31 +35,29 @@ const pages = [
   {
     href: "/discover/",
     label: "Opportunities",
-    shortLabel: "Opportunities",
     icon: <Compass />,
   },
   {
     href: "/career/",
     label: "Career profile",
-    shortLabel: "Profile",
+    compactLabel: "Profile",
     icon: <UserRound />,
   },
   {
     href: "/search/",
     label: "Search preferences",
-    shortLabel: "Search",
+    compactLabel: "Preferences",
+    shortLabel: "Prefs",
     icon: <SlidersHorizontal />,
   },
   {
     href: "/history/",
     label: "History",
-    shortLabel: "History",
     icon: <History />,
   },
   {
     href: "/settings/",
     label: "Settings",
-    shortLabel: "Settings",
     icon: <Settings2 />,
   },
 ];
@@ -216,12 +214,49 @@ export function Shell({ children }: { children: ReactNode }) {
     router.push(`/discover/${search.size ? `?${search}` : ""}`);
   };
   const workspaceNav = (
-    <Dock
+    <nav
       key="sections"
-      items={pages}
-      pathname={current.href}
-      canLeave={canLeave}
-    />
+      className="workspace-nav nav-hover-group"
+      aria-label="Workspace sections"
+    >
+      {pages.map(({ href, label, compactLabel, shortLabel, icon }) => (
+        <Link
+          key={href}
+          href={href}
+          className="workspace-nav-link nav-item"
+          aria-label={shortLabel ? undefined : label}
+          aria-current={current.href === href ? "page" : undefined}
+          onNavigate={guardedNavigation}
+        >
+          <span className="workspace-nav-icon" aria-hidden="true">
+            {icon}
+          </span>
+          <span className="nav-label">
+            <span
+              className={compactLabel ? "workspace-nav-full-label" : undefined}
+            >
+              {label}
+            </span>
+            {compactLabel && (
+              <span className="workspace-nav-compact-label" aria-hidden="true">
+                {compactLabel}
+              </span>
+            )}
+            {shortLabel && (
+              <span className="workspace-nav-short-label">
+                {shortLabel}
+              </span>
+            )}
+          </span>
+          {shortLabel && (
+            <span className="workspace-nav-accessible-label visually-hidden">
+              {label}
+            </span>
+          )}
+        </Link>
+      ))}
+      <NavHover />
+    </nav>
   );
   const mobileActions = (
     <div key="utilities" className="mobile-header-actions">

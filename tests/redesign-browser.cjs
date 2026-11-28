@@ -5,7 +5,6 @@ const { chromium, webkit } = require(
 const AxeBuilder =
   require("../frontend/node_modules/@axe-core/playwright").default;
 const assert = require("node:assert/strict");
-const { checkGooeyBurst, installGooeyTrace } = require("./gooey-nav-trace.cjs");
 const { decideDialog } = require("./browser-dialog.cjs");
 const fs = require("node:fs");
 
@@ -23,22 +22,287 @@ const primaryBounds = (page) =>
     );
 const opportunityViews = (page) =>
   page.getByRole("group", { name: "Opportunity views", exact: true });
+const preferencesLink = (page) =>
+  primaryLink(page, /^(?:Search preferences|Preferences|Prefs)\b/i);
 const workspaceOptions = (page) => page.getByLabel(/workspace options/i);
-const animating = (group, page) =>
-  group.and(page.locator("[data-gooey-animating]"));
+// Let Next finish prefetching before the test replaces the entire document.
+const openPage = (page, url) => page.goto(url, { waitUntil: "networkidle" });
+const hoverLayer = (group) => group.locator(".nav-hover");
+const pressedView = (group) => group.getByRole("button", { pressed: true });
+const bounds = (group, role) =>
+  group
+    .getByRole(role)
+    .evaluateAll((controls) =>
+      controls.map((control) => control.getBoundingClientRect().toJSON()),
+    );
 
-async function assertStaticSelection(group, selected) {
-  await selected.waitFor();
-  assert.equal(await group.getAttribute("data-gooey-animating"), null);
-  assert.equal(await group.getAttribute("data-gooey-rendering"), null);
-  const area = await selected.evaluate((node) => {
-    const selection = node.querySelector("[data-gooey-anchor]") ?? node;
-    const style = getComputedStyle(selection);
-    return [style.backgroundColor, style.outlineStyle];
+async function assertCurrentSelection(current) {
+  await current.waitFor();
+  assert.equal(
+    await current.count(),
+    1,
+    "There is exactly one current control",
+  );
+  const style = await current.evaluate((control) => {
+    const label = [...control.querySelectorAll(".nav-label")].find(
+      (node) => node.getClientRects().length,
+    );
+    const mark = getComputedStyle(label, "::after");
+    return {
+      text: getComputedStyle(label).color,
+      fill: getComputedStyle(control).backgroundColor,
+      mark: mark.borderBottomColor,
+      markWidth: parseFloat(mark.width),
+      markHeight: parseFloat(mark.borderBottomWidth),
+      width: control.getBoundingClientRect().width,
+      height: control.getBoundingClientRect().height,
+      forcedColors: matchMedia("(forced-colors: active)").matches,
+    };
   });
+  assert.match(
+    style.fill,
+    /^rgba\(\d+, \d+, \d+, 0\)$/,
+    "Selection has no full-item fill",
+  );
+  assert.equal(style.mark, style.text, "Current text matches the underline");
   assert.ok(
-    area[0] !== "rgba(0, 0, 0, 0)" || area[1] === "solid",
-    "The static selection has a visible fill or outline",
+    style.markWidth > 0 &&
+      style.markWidth < style.width / 2 &&
+      style.markHeight > 0 &&
+      style.markHeight < style.height / 4,
+    "The current control has a short underline",
+  );
+  if (!style.forcedColors) {
+    const color = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(style.text);
+    assert.ok(color, "Current text has a solid color");
+    const [red, green, blue] = color.slice(1).map(Number);
+    assert.ok(
+      blue > red && red > green,
+      "Current text has a lavender or purple color",
+    );
+  }
+}
+
+async function awaitHover(layer, target) {
+  const box = await target.boundingBox();
+  await layer.evaluate(
+    (node, target) =>
+      new Promise((resolve, reject) => {
+        const started = performance.now();
+        let last = "";
+        let stable = 0;
+        const sample = () => {
+          const style = getComputedStyle(node);
+          const rect = node.getBoundingClientRect();
+          const position = JSON.stringify([
+            rect.x,
+            rect.y,
+            rect.width,
+            rect.height,
+          ]);
+          const centered =
+            Math.abs(rect.x + rect.width / 2 - target.x - target.width / 2) <
+              2 &&
+            Math.abs(rect.y + rect.height / 2 - target.y - target.height / 2) <
+              2;
+          stable =
+            centered && Number(style.opacity) > 0.95 && position === last
+              ? stable + 1
+              : 0;
+          last = position;
+          if (stable >= 2) return resolve();
+          if (performance.now() - started > 3000)
+            return reject(
+              new Error("The hover surface did not settle at the target"),
+            );
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }),
+    box,
+  );
+}
+
+async function awaitNoHover(page, group) {
+  const layer = hoverLayer(group);
+  await layer.waitFor({ state: "attached" });
+  const handle = await layer.elementHandle();
+  try {
+    await page.waitForFunction((node) => {
+      const style = getComputedStyle(node);
+      return style.visibility === "hidden" || Number(style.opacity) <= 0.01;
+    }, handle);
+  } finally {
+    await handle.dispose();
+  }
+}
+
+async function moveWhileGliding(page, layer, destination, vertical) {
+  const from = await layer.boundingBox();
+  const center = vertical ? from.y + from.height / 2 : from.x + from.width / 2;
+  const end = vertical
+    ? destination.y + destination.height / 2
+    : destination.x + destination.width / 2;
+  assert.ok(
+    Math.abs(center - end) > 10,
+    "Hover targets are far enough apart to measure the glide",
+  );
+
+  const progress = layer.evaluate(
+    (node, { vertical, center, end }) =>
+      new Promise((resolve) => {
+        const started = performance.now();
+        const sample = () => {
+          const rect = node.getBoundingClientRect();
+          const position = vertical
+            ? rect.y + rect.height / 2
+            : rect.x + rect.width / 2;
+          const ratio = (position - center) / (end - center);
+          if (ratio > 0.05 && ratio < 0.95) return resolve(true);
+          if (performance.now() - started > 1500) return resolve(false);
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }),
+    { vertical, center, end },
+  );
+  await page.mouse.move(
+    destination.x + destination.width / 2,
+    destination.y + destination.height / 2,
+  );
+  assert.ok(
+    await progress,
+    "The shared hover surface paints an intermediate position",
+  );
+}
+
+async function checkHover(
+  page,
+  group,
+  role,
+  current,
+  first,
+  farthest,
+  interruption,
+) {
+  const layer = hoverLayer(group);
+  const previous = await bounds(group, role);
+  const currentText = await current.textContent();
+  assert.equal(
+    await layer.count(),
+    1,
+    "The group has one shared hover surface",
+  );
+  assert.equal(
+    await group.locator("canvas").count(),
+    0,
+    "Navigation does not render to canvas",
+  );
+  await awaitNoHover(page, group);
+  await assertCurrentSelection(current);
+  await first.hover();
+  await awaitHover(layer, first);
+  const style = await layer.evaluate((node) => {
+    const css = getComputedStyle(node);
+    return {
+      background: css.backgroundColor,
+      radius: css.borderRadius,
+      pointerEvents: css.pointerEvents,
+    };
+  });
+  const gray = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(
+    style.background,
+  );
+  assert.ok(gray, "The hover surface has a visible gray fill");
+  const channels = gray.slice(1, 4).map(Number);
+  assert.ok(
+    Math.max(...channels) - Math.min(...channels) <= 10 &&
+      Number(gray[4] ?? 1) > 0,
+    "Hover stays gray",
+  );
+  assert.equal(style.radius, "8px");
+  assert.equal(
+    style.pointerEvents,
+    "none",
+    "Hover cannot intercept links or buttons",
+  );
+
+  const firstBox = await first.boundingBox();
+  const destination = await farthest.boundingBox();
+  const adjacent = group.getByRole(role).nth(1);
+  const adjacentBox = await adjacent.boundingBox();
+  const centerX = firstBox.x + firstBox.width / 2;
+  const centerY = firstBox.y + firstBox.height / 2;
+  const vertical =
+    Math.abs(centerX - adjacentBox.x - adjacentBox.width / 2) < 2;
+  const firstEnd = vertical
+    ? firstBox.y + firstBox.height
+    : firstBox.x + firstBox.width;
+  const nextStart = vertical ? adjacentBox.y : adjacentBox.x;
+  const gapCenter = (firstEnd + nextStart) / 2;
+  assert.ok(nextStart > firstEnd, "Adjacent controls have a gap to cross");
+  await page.mouse.move(
+    vertical ? centerX : gapCenter,
+    vertical ? gapCenter : centerY,
+  );
+  const stayedVisible = await layer.evaluate(
+    (node) =>
+      new Promise((resolve) => {
+        let frames = 0;
+        const sample = () => {
+          if (Number(getComputedStyle(node).opacity) < 0.95)
+            return resolve(false);
+          if (++frames === 6) return resolve(true);
+          requestAnimationFrame(sample);
+        };
+        requestAnimationFrame(sample);
+      }),
+  );
+  assert.ok(
+    stayedVisible,
+    "The hover surface stays painted across a narrow gap",
+  );
+  await moveWhileGliding(page, layer, adjacentBox, vertical);
+  await awaitHover(layer, adjacent);
+  await moveWhileGliding(page, layer, destination, vertical);
+  await interruption.hover();
+  await awaitHover(layer, interruption);
+  assert.equal(
+    await current.textContent(),
+    currentText,
+    "Hover preserves the current selection",
+  );
+  await assertCurrentSelection(current);
+  assert.deepEqual(
+    await bounds(group, role),
+    previous,
+    "Hover does not move the hit targets",
+  );
+  const groupBox = await group.boundingBox();
+  const blankStart = vertical ? groupBox.y : destination.x + destination.width;
+  const blankEnd = vertical ? firstBox.y : groupBox.x + groupBox.width;
+  assert.ok(
+    blankEnd - blankStart >= 16,
+    "The group has a materially blank area",
+  );
+  const blankCenter = (blankStart + blankEnd) / 2;
+  await page.mouse.move(
+    vertical ? centerX : blankCenter,
+    vertical ? blankCenter : centerY,
+  );
+  await awaitNoHover(page, group);
+  await interruption.hover();
+  await awaitHover(layer, interruption);
+  await page.mouse.move(
+    destination.x + destination.width / 2,
+    destination.y + destination.height / 2,
+  );
+  await page.mouse.move(0, 0);
+  await awaitNoHover(page, group);
+  assert.deepEqual(
+    await bounds(group, role),
+    previous,
+    "Pointer leave does not move the hit targets",
   );
 }
 
@@ -61,6 +325,10 @@ async function checkCompactNavigation(page, width) {
   );
   const links = await primaryBounds(page);
   assert.equal(links.length, 5);
+  assert.ok(
+    links.every((target) => Math.abs(target.y - links[0].y) < 1),
+    `The five navigation destinations share one row at ${width}px`,
+  );
   for (const target of links) {
     assert.ok(
       target.width >= 44 &&
@@ -97,62 +365,27 @@ async function checkViewSpacing(page, width) {
   }
 }
 
-async function checkResizePaint(page) {
-  const layer = primaryNavigation(page).locator(".gooey-selection");
-  const rightBleed = "--gooey-right-bleed";
-  const desktopBleed = await layer.evaluate(
-    (node, property) => node.style.getPropertyValue(property),
-    rightBleed,
-  );
-  assert.ok(
-    parseFloat(desktopBleed) > 20,
-    "Desktop canvas has room to paint beyond the phone gutter",
-  );
-  await page.setViewportSize({ width: 320, height: 1000 });
-  const overflow = await layer.evaluate(
-    (node, { property, desktop }) => {
-      const measured = node.style.getPropertyValue(property);
-      // Hold the desktop measurement for one read to cover the gap before the resize observer runs.
-      node.style.setProperty(property, desktop);
-      const overflow = document.documentElement.scrollWidth - innerWidth;
-      node.style.setProperty(property, measured);
-      return overflow;
-    },
-    { property: rightBleed, desktop: desktopBleed },
-  );
-  assert.equal(
-    overflow,
-    0,
-    "Desktop canvas measurements cannot make the phone masthead overflow",
-  );
-  await page.setViewportSize({ width: 1440, height: 1000 });
-}
-
 (async () => {
   const url = process.env.TEST_URL;
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+$/);
   assert.notEqual(new URL(url).port, "8766", "Never use the private workspace");
-  const browser =
-    process.env.BROWSER_ENGINE === "webkit"
-      ? await webkit.launch()
-      : await chromium.launch({
-          channel: process.env.BROWSER_CHANNEL || "chrome",
-          args: [
-            "--use-gl=angle",
-            "--use-angle=swiftshader",
-            "--enable-unsafe-swiftshader",
-          ],
-        });
+  const usesWebKit = process.env.BROWSER_ENGINE === "webkit";
+  const output = usesWebKit
+    ? "output/playwright/redesign/webkit"
+    : "output/playwright/redesign";
+  const review = usesWebKit ? output : ".impeccable/review";
+  const browser = usesWebKit
+    ? await webkit.launch()
+    : await chromium.launch({
+        channel: process.env.BROWSER_CHANNEL || "chrome",
+      });
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 1000 },
     });
     const page = await context.newPage();
-    await page.addInitScript(installGooeyTrace);
-    await page.clock.install();
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto(url);
     const initial = await (await page.request.get(url + "/api/state")).json();
     assert.ok(
       initial.state._workspace.path.includes(
@@ -198,8 +431,8 @@ async function checkResizePaint(page) {
       profile_id: profile.id,
       job_id: job.id,
     });
-    fs.mkdirSync("output/playwright/redesign", { recursive: true });
-    fs.mkdirSync(".impeccable/review", { recursive: true });
+    fs.mkdirSync(output, { recursive: true });
+    fs.mkdirSync(review, { recursive: true });
     for (const width of [320, 390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const [route, title] of [
@@ -210,7 +443,7 @@ async function checkResizePaint(page) {
         ["/history/", "History"],
         ["/settings/", "Settings"],
       ]) {
-        await page.goto(url + route);
+        await openPage(page, url + route);
         const heading = page.getByRole("heading", {
           name: title,
           exact: true,
@@ -294,24 +527,14 @@ async function checkResizePaint(page) {
             ? "applications"
             : routePath.split("/")[1];
           await page.screenshot({
-            path: `output/playwright/redesign/${name}-desktop.png`,
+            path: `${output}/${name}-desktop.png`,
           });
         }
       }
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
-    const hasWebGL = await page.evaluate(() =>
-      Boolean(document.createElement("canvas").getContext("webgl2")),
-    );
-    if (process.env.BROWSER_ENGINE !== "webkit")
-      assert.ok(hasWebGL, "Chromium must exercise the WebGL2 transition");
-    if (hasWebGL) {
-      await primaryNavigation(page)
-        .and(page.locator("[data-gooey-rendering]"))
-        .waitFor();
-      await checkResizePaint(page);
-    }
-    await page.goto(
+    await openPage(
+      page,
       `${url}/discover/?view=applications&section=active&application=${application.id}&panel=activity`,
     );
     await page
@@ -408,115 +631,16 @@ async function checkResizePaint(page) {
       .locator(".discover-inspector-footer")
       .getByRole("button", removeRole)
       .waitFor();
-    await page.screenshot({ path: ".impeccable/review/desktop.png" });
+    await page.screenshot({ path: `${review}/desktop.png` });
     const navigation = primaryNavigation(page);
-    const activeRoutes = animating(navigation, page);
-    const views = opportunityViews(page);
-    const activeViews = animating(views, page);
     const career = primaryLink(page, "Career profile");
     const opportunities = primaryLink(page, "Opportunities");
     const history = primaryLink(page, "History");
-    assert.equal(
-      await activeRoutes.count(),
-      0,
-      "Direct route load starts at rest",
-    );
-    assert.equal(
-      await activeViews.count(),
-      0,
-      "Direct view load starts at rest",
-    );
-    let departingView;
-    if (hasWebGL) {
-      await views.and(page.locator("[data-gooey-rendering]")).waitFor();
-      departingView = await views
-        .locator(".gooey-selection-canvas")
-        .evaluateHandle((canvas) => {
-          const context = canvas.getContext("webgl2");
-          const releaseSupported = Boolean(
-            context?.getExtension("WEBGL_lose_context"),
-          );
-          return { canvas, context, releaseSupported };
-        });
-    }
-    const before = await primaryBounds(page);
-    await career.hover();
-    assert.deepEqual(
-      await primaryBounds(page),
-      before,
-      "Hover keeps the same hit targets",
-    );
-
-    const pickCareer = async (activate) => {
-      await activate();
-      await page.waitForURL(url + "/career/");
-      await career.and(currentLink(navigation)).waitFor();
-      if (hasWebGL) await activeRoutes.waitFor({ state: "attached" });
-      assert.deepEqual(
-        await primaryBounds(page),
-        before,
-        "Route selection keeps the same hit targets",
-      );
-    };
-    if (hasWebGL) {
-      const measurements = await checkGooeyBurst(page, {
-        canvasSelector: ".workspace-header .gooey-selection-canvas",
-        from: opportunities,
-        to: career,
-        select: () => pickCareer(() => career.evaluate((link) => link.click())),
-        settled: () => activeRoutes.waitFor({ state: "detached" }),
-      });
-      console.log("Workspace navigation Classic measurements", measurements);
-    } else {
-      await pickCareer(() => career.click());
-      assert.equal(await activeRoutes.count(), 0);
-    }
-    assert.deepEqual(
-      await primaryBounds(page),
-      before,
-      "Settling keeps the same hit targets",
-    );
-    if (departingView) {
-      const releaseSupported = await departingView.evaluate(
-        ({ releaseSupported }) => releaseSupported,
-      );
-      if (process.env.BROWSER_ENGINE !== "webkit") assert.ok(releaseSupported);
-      if (releaseSupported) {
-        await page.waitForFunction(
-          ({ canvas, context }) =>
-            !canvas.isConnected && context.isContextLost(),
-          departingView,
-        );
-      }
-      await departingView.dispose();
-    }
-
-    if (hasWebGL) await page.clock.pauseAt(await page.evaluate(() => Date.now() + 300));
-    await history.click();
-    await page.waitForURL(url + "/history/");
-    if (hasWebGL) {
-      await activeRoutes.waitFor({ state: "attached" });
-      await page.clock.runFor(112);
-    }
-    await opportunities.click();
-    await page.waitForURL(url + "/discover/");
-    if (hasWebGL) {
-      // Retarget in flight and drop a second of frames, as when the tab or renderer stalls.
-      await page.clock.fastForward(1200);
-      await page.clock.runFor(1800);
-      await page.clock.resume();
-    }
-    await activeRoutes.waitFor({ state: "detached" });
-    if (hasWebGL) {
-      await navigation.and(page.locator("[data-gooey-rendering]")).waitFor();
-      await views.and(page.locator("[data-gooey-rendering]")).waitFor();
-    }
-    assert.equal(
-      await currentLink(navigation).getAttribute("href"),
-      "/discover/",
-    );
-
-    const all = views.getByRole("button", { name: "Jobs", exact: true });
+    const settings = primaryLink(page, "Settings");
+    await openPage(page, url + "/discover/");
+    const views = opportunityViews(page);
+    await views.waitFor();
+    const jobs = views.getByRole("button", { name: "Jobs", exact: true });
     const toApply = views.getByRole("button", {
       name: "To apply",
       exact: true,
@@ -525,70 +649,157 @@ async function checkResizePaint(page) {
       name: "Applications",
       exact: true,
     });
-    const pickView = async (activate) => {
-      await activate();
-      await page.waitForURL(
-        (url) => url.searchParams.get("view") === "to-apply",
-      );
-      await views
-        .getByRole("button", { name: "To apply", exact: true, pressed: true })
-        .waitFor();
-      if (hasWebGL) await activeViews.waitFor({ state: "attached" });
-    };
-    if (hasWebGL) {
-      const measurements = await checkGooeyBurst(page, {
-        canvasSelector: ".discover-views .gooey-selection-canvas",
-        from: all,
-        to: toApply,
-        select: () =>
-          pickView(() => toApply.evaluate((button) => button.click())),
-        settled: () => activeViews.waitFor({ state: "detached" }),
-      });
-      console.log("Opportunity views Classic measurements", measurements);
-    } else {
-      await pickView(() => toApply.press("Enter"));
-      assert.equal(await activeViews.count(), 0);
-    }
 
-    await all.click();
-    if (hasWebGL) await activeViews.waitFor({ state: "attached" });
-    await page.setViewportSize({ width: 390, height: 844 });
-    await activeViews.waitFor({ state: "detached" });
-    await views
-      .getByRole("button", { name: "Jobs", exact: true, pressed: true })
-      .waitFor();
-    await checkViewSpacing(page, 390);
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await applications.click();
-    await page.waitForURL(
-      (url) => url.searchParams.get("view") === "applications",
+    assert.equal(
+      await page
+        .getByRole("link", { name: "Add opportunities", exact: true })
+        .evaluate((cta) => getComputedStyle(cta).borderRadius),
+      "8px",
+      "The primary action and navigation hover share an 8px corner radius",
     );
-    if (hasWebGL) await activeViews.waitFor({ state: "attached" });
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await activeViews.waitFor({ state: "detached" });
-    await assertStaticSelection(
+    await checkHover(
+      page,
+      navigation,
+      "link",
+      currentLink(navigation),
+      opportunities,
+      settings,
+      history,
+    );
+    await checkHover(
+      page,
       views,
-      views.getByRole("button", {
-        name: "Applications",
-        exact: true,
-        pressed: true,
-      }),
+      "button",
+      pressedView(views),
+      jobs,
+      applications,
+      toApply,
     );
-    await toApply.press("Space");
+    const before = await primaryBounds(page);
+    await career.click();
+    await page.waitForURL(url + "/career/");
+    await assertCurrentSelection(currentLink(navigation));
+    assert.equal(
+      await currentLink(navigation).getAttribute("href"),
+      "/career/",
+    );
+    assert.deepEqual(
+      await primaryBounds(page),
+      before,
+      "Selecting a route keeps the same hit targets",
+    );
+    await history.click();
+    await page.waitForURL(url + "/history/");
+    await opportunities.click();
+    await page.waitForURL(url + "/discover/");
+    await page.goBack();
+    await page.waitForURL(url + "/history/");
+    assert.equal(
+      await currentLink(navigation).getAttribute("href"),
+      "/history/",
+    );
+    await page.goForward();
+    await page.waitForURL(url + "/discover/");
+    assert.equal(
+      await currentLink(navigation).getAttribute("href"),
+      "/discover/",
+    );
+
+    const viewsBefore = await bounds(views, "button");
+    await toApply.click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "to-apply");
     await views
       .getByRole("button", { name: "To apply", exact: true, pressed: true })
       .waitFor();
-    assert.equal(
-      await activeViews.count(),
-      0,
-      "Reduced motion skips new view animations",
+    await assertCurrentSelection(pressedView(views));
+    assert.deepEqual(
+      await bounds(views, "button"),
+      viewsBefore,
+      "Selecting a view keeps the same hit targets",
     );
 
+    await jobs.hover();
+    await awaitHover(hoverLayer(views), jobs);
+    for (const width of [
+      900, 901, 719, 720, 414, 390, 376, 375, 350, 320, 1440,
+    ]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await checkViewSpacing(page, width);
+      if (width <= 900) {
+        await checkCompactNavigation(page, width);
+        if (width <= 414) {
+          const label = (
+            await preferencesLink(page).locator(".nav-label").innerText()
+          ).trim();
+          assert.match(label, /^(?:Prefs|Preferences)$/);
+          if (width === 320) assert.equal(label, "Prefs");
+          if (width === 390) assert.equal(label, "Preferences");
+        }
+      }
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth > innerWidth,
+        ),
+        false,
+        `Hover and responsive changes cannot make the page overflow at ${width}px`,
+      );
+    }
+    await page.mouse.move(0, 0);
+    await awaitNoHover(page, views);
+    const brand = page.getByRole("link", {
+      name: "Employment Agency — Opportunities",
+      exact: true,
+    });
+    // macOS WebKit's Option-Tab includes links in sequential keyboard focus.
+    const tabKey =
+      usesWebKit && process.platform === "darwin" ? "Alt+Tab" : "Tab";
+    for (const width of [719, 720, 900]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve)),
+          ),
+      );
+      await brand.focus();
+      await page.keyboard.press(tabKey);
+      const next =
+        width < 720
+          ? page.getByRole("button", { name: /Color theme:/ })
+          : opportunities;
+      assert.ok(
+        await next.evaluate((control) => control === document.activeElement),
+        `Keyboard order follows the header layout at ${width}px`,
+      );
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const [group, from, to] of [
+      [navigation, opportunities, settings],
+      [views, jobs, applications],
+    ]) {
+      const layer = hoverLayer(group);
+      await from.hover();
+      await awaitHover(layer, from);
+      await to.hover();
+      assert.equal(
+        await layer.evaluate((node) => node.getAnimations().length),
+        0,
+        "Reduced motion disables hover transitions",
+      );
+      await awaitHover(layer, to);
+    }
+    await applications.press("Space");
+    await page.waitForURL(
+      (url) => url.searchParams.get("view") === "applications",
+    );
+    await assertCurrentSelection(pressedView(views));
     await career.press("Enter");
     await page
       .getByRole("heading", { name: "Your details", exact: true })
       .waitFor();
-    await assertStaticSelection(navigation, currentLink(navigation));
+    await assertCurrentSelection(currentLink(navigation));
     assert.equal(
       await currentLink(navigation).getAttribute("href"),
       "/career/",
@@ -607,21 +818,12 @@ async function checkResizePaint(page) {
       await currentLink(navigation).getAttribute("href"),
       "/career/",
     );
-    assert.equal(
-      await activeRoutes.count(),
-      0,
-      "Opening a route in another tab leaves selection still",
-    );
     await decideDialog(page, () => opportunities.click(), false);
     assert.ok(
       page.url().endsWith("/career/"),
       "Draft guard cancelled navigation",
     );
-    assert.equal(
-      await activeRoutes.count(),
-      0,
-      "Cancelled navigation keeps the indicator still",
-    );
+    await assertCurrentSelection(currentLink(navigation));
     assert.equal(
       await currentLink(navigation).getAttribute("href"),
       "/career/",
@@ -636,7 +838,7 @@ async function checkResizePaint(page) {
       .waitFor();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.reload();
+    await page.reload({ waitUntil: "networkidle" });
     await page
       .getByRole("heading", {
         name: "Software Engineer",
@@ -650,7 +852,7 @@ async function checkResizePaint(page) {
           requestAnimationFrame(() => requestAnimationFrame(resolve)),
         ),
     );
-    await page.screenshot({ path: ".impeccable/review/mobile.png" });
+    await page.screenshot({ path: `${review}/mobile.png` });
     await page.setViewportSize({ width: 320, height: 900 });
     await checkCompactNavigation(page, 320);
     await page.evaluate(
@@ -673,6 +875,15 @@ async function checkResizePaint(page) {
       false,
       "200% text overflow: " + JSON.stringify(overflow),
     );
+    for (const target of await primaryBounds(page)) {
+      assert.ok(
+        target.left >= 0 &&
+          target.right <= 320 &&
+          target.width >= 44 &&
+          target.height >= 44,
+        "Enlarged navigation keeps every destination within reach",
+      );
+    }
     await primaryLink(page, "Settings").focus();
     const mobileSettings = await primaryLink(page, "Settings").boundingBox();
     assert.ok(
@@ -741,6 +952,8 @@ async function checkResizePaint(page) {
     await page.waitForFunction(
       () => document.documentElement.dataset.theme === "light",
     );
+    await assertCurrentSelection(currentLink(navigation));
+    await assertCurrentSelection(pressedView(views));
     const lightResults = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
@@ -752,55 +965,53 @@ async function checkResizePaint(page) {
       [],
       "Light desktop accessibility",
     );
-    if (process.env.BROWSER_ENGINE !== "webkit") {
+    if (!usesWebKit) {
       await page.emulateMedia({
         reducedMotion: "no-preference",
         forcedColors: "active",
       });
       await history.click();
       await page.waitForURL(url + "/history/");
-      await assertStaticSelection(
-        navigation,
-        history.and(currentLink(navigation)),
-      );
+      await assertCurrentSelection(currentLink(navigation));
+      await opportunities.click();
+      await page.waitForURL(url + "/discover/");
+      await toApply.press("Enter");
+      await views
+        .getByRole("button", { name: "To apply", exact: true, pressed: true })
+        .waitFor();
+      await assertCurrentSelection(pressedView(views));
     }
 
-    const fallback = await browser.newContext();
-    await fallback.addInitScript(() => {
-      const getContext = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
-        return kind === "webgl2"
-          ? null
-          : getContext.call(this, kind, ...options);
-      };
+    const phone = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
     });
-    const fallbackPage = await fallback.newPage();
-    await fallbackPage.goto(url + "/career/");
-    const fallbackNav = primaryNavigation(fallbackPage);
-    const fallbackHistory = primaryLink(fallbackPage, "History");
-    await fallbackHistory.click();
-    await fallbackPage.waitForURL(url + "/history/");
-    await assertStaticSelection(
-      fallbackNav,
-      fallbackHistory.and(currentLink(fallbackNav)),
-    );
-    await primaryLink(fallbackPage, "Opportunities").click();
-    const fallbackViews = opportunityViews(fallbackPage);
-    await fallbackViews
-      .getByRole("button", { name: "To apply", exact: true })
-      .click();
-    await assertStaticSelection(
-      fallbackViews,
-      fallbackViews.getByRole("button", {
-        name: "To apply",
-        exact: true,
-        pressed: true,
-      }),
-    );
-    await fallback.close();
+    try {
+      const phonePage = await phone.newPage();
+      await openPage(phonePage, url + "/discover/");
+      const phoneNav = primaryNavigation(phonePage);
+      const phoneViews = opportunityViews(phonePage);
+      await checkCompactNavigation(phonePage, 390);
+      await phoneViews
+        .getByRole("button", { name: "To apply", exact: true })
+        .tap();
+      await phonePage.waitForURL(
+        (url) => url.searchParams.get("view") === "to-apply",
+      );
+      await assertCurrentSelection(pressedView(phoneViews));
+      await awaitNoHover(phonePage, phoneViews);
+      await preferencesLink(phonePage).tap();
+      await phonePage.waitForURL(url + "/search/");
+      await assertCurrentSelection(currentLink(phoneNav));
+      await awaitNoHover(phonePage, phoneNav);
+    } finally {
+      await phone.close();
+    }
+
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: six workspace views at five widths, dark brand tokens, WCAG axe checks, Classic GooeyNav, stable masthead and tabs, workspace options, reduced motion, modified links, keyboard/draft guard and 200% text.",
+      "PASS: six workspace views at five widths, dark brand tokens, WCAG axe checks, separate current underline and gliding hover, stable targets, workspace options, touch, forced colors, reduced motion, modified links, keyboard/draft guard and 200% text.",
     );
   } finally {
     await browser.close();
