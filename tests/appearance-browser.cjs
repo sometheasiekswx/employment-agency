@@ -42,14 +42,28 @@ async function awaitAppearance(page, theme) {
     exact: true,
   });
   assert.equal(await brand.getAttribute("href"), "/discover/");
-  const image = brand.locator("img:visible");
-  const { source, ratio } = await image.evaluate(async (image) => {
-    await image.decode();
-    return {
-      source: new URL(image.currentSrc).pathname,
-      ratio: image.width / image.height,
-    };
-  });
+  const paintedImages = await brand
+    .locator("img:visible")
+    .evaluateAll(async (images) => {
+      const painted = images.filter(
+        (image) => Number(getComputedStyle(image).opacity) > 0,
+      );
+      return Promise.all(
+        painted.map(async (image) => {
+          await image.decode();
+          return {
+            source: new URL(image.currentSrc).pathname,
+            ratio: image.width / image.height,
+          };
+        }),
+      );
+    });
+  assert.equal(
+    paintedImages.length,
+    1,
+    "The fully expanded rail paints one brand image",
+  );
+  const [{ source, ratio }] = paintedImages;
   assert.equal(source, `/agency-header-on-${theme}.svg`);
   assert.ok(
     Math.abs(ratio - 1236 / 330) < 0.1,
