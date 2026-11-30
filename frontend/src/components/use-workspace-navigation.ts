@@ -10,20 +10,24 @@ import {
 } from "react";
 
 const dockQuery = "(max-width: 900px)";
+const coarsePointerQuery = "(pointer: coarse)";
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const dragSize = "--workspace-navigation-drag-size";
 const tapSlop = 6;
 const recentWindow = 100;
+const sidebarMax = 272;
+const sidebarLabelMin = 219;
 
 type Sample = { position: number; time: number };
 type Gesture = {
-  handle: HTMLButtonElement;
+  handle: HTMLElement;
   pointerId: number;
   origin: number;
   crossOrigin: number;
   size: number;
   moved: boolean;
   samples: Sample[];
+  stopListeningForEscape?: () => void;
 };
 type Settle = { from: number; velocity: number; animate: boolean };
 
@@ -31,6 +35,16 @@ function subscribeToDock(listener: () => void) {
   const query = window.matchMedia?.(dockQuery);
   query?.addEventListener("change", listener);
   return () => query?.removeEventListener("change", listener);
+}
+
+function subscribeToCoarsePointer(listener: () => void) {
+  const query = window.matchMedia?.(coarsePointerQuery);
+  query?.addEventListener("change", listener);
+  return () => query?.removeEventListener("change", listener);
+}
+
+function hasCoarsePointer() {
+  return window.matchMedia?.(coarsePointerQuery).matches ?? false;
 }
 
 function isDock() {
@@ -53,11 +67,24 @@ function releaseVelocity(gesture: Gesture) {
 
 export function useWorkspaceNavigation() {
   const mobile = useSyncExternalStore(subscribeToDock, isDock, () => false);
+  const coarsePointer = useSyncExternalStore(
+    subscribeToCoarsePointer,
+    hasCoarsePointer,
+    () => false,
+  );
+  const sidebarMin = coarsePointer ? 88 : 80;
+  const clampSidebarWidth = (width: number) =>
+    Math.max(sidebarMin, Math.min(sidebarMax, width));
   const [dockExpanded, setDockExpanded] = useState(false);
-  const [sidebarExpanded, setSidebarExpanded] = useState(true);
-  const expanded = mobile ? dockExpanded : sidebarExpanded;
+  // The compact stop follows changes to the primary pointer.
+  const [sidebarTarget, setSidebarTarget] = useState<number | null>(sidebarMax);
+  const sidebarWidth = clampSidebarWidth(sidebarTarget ?? sidebarMin);
+  const expanded = mobile ? dockExpanded : sidebarWidth > sidebarMin;
   const panel = useRef<HTMLElement>(null);
-  const handle = useRef<HTMLButtonElement>(null);
+  const handle = useRef<HTMLElement>(null);
+  const attachHandle = useCallback((element: HTMLElement | null) => {
+    handle.current = element;
+  }, []);
   const gesture = useRef<Gesture | null>(null);
   const animation = useRef<Animation | null>(null);
   const pending = useRef<Settle | null>(null);
@@ -101,11 +128,12 @@ export function useWorkspaceNavigation() {
     const next = pending.current;
     pending.current = null;
     if (next) settle(next);
-  }, [expanded, settle]);
+  }, [dockExpanded, sidebarTarget, settle]);
 
   const releaseCapture = useCallback(() => {
     const active = gesture.current;
     gesture.current = null;
+    active?.stopListeningForEscape?.();
     if (active?.handle.hasPointerCapture?.(active.pointerId)) {
       active.handle.releasePointerCapture(active.pointerId);
     }
@@ -126,10 +154,15 @@ export function useWorkspaceNavigation() {
       element?.removeAttribute("data-dragging");
       motion?.removeEventListener("change", updateMotion);
     };
-  }, [mobile, releaseCapture]);
+  }, [mobile, releaseCapture, sidebarMin]);
 
-  const changeExpanded = (
-    next: boolean,
+  useLayoutEffect(() => {
+    if (!mobile)
+      handle.current?.setAttribute("aria-valuenow", String(sidebarWidth));
+  }, [mobile, sidebarMin, sidebarWidth]);
+
+  const changeSize = (
+    next: boolean | number | null,
     { animate = true, velocity = 0 } = {},
   ) => {
     const element = panel.current;
@@ -138,41 +171,57 @@ export function useWorkspaceNavigation() {
     animation.current?.cancel();
     releaseCapture();
     const options = { from, velocity, animate };
-    if (next === expanded) {
+    const current = typeof next === "boolean" ? dockExpanded : sidebarTarget;
+    if (typeof next !== "boolean") {
+      handle.current?.setAttribute(
+        "aria-valuenow",
+        String(clampSidebarWidth(next ?? sidebarMin)),
+      );
+    }
+    if (next === current) {
       settle(options);
       return;
     }
     pending.current = options;
-    if (mobile) setDockExpanded(next);
-    else setSidebarExpanded(next);
+    if (typeof next === "boolean") setDockExpanded(next);
+    else setSidebarTarget(next);
+  };
+
+  const changeExpanded = (
+    next: boolean,
+    options?: { animate?: boolean; velocity?: number },
+  ) => {
+    changeSize(mobile ? next : next ? sidebarMax : null, options);
   };
 
   const cancelGesture = () => {
     if (!gesture.current) return false;
     suppressClick.current = true;
-    changeExpanded(expanded);
+    changeSize(mobile ? dockExpanded : sidebarTarget);
     return true;
   };
 
-  const positionOf = (event: PointerEvent<HTMLButtonElement>) =>
+  const positionOf = (event: PointerEvent<HTMLElement>) =>
     mobile ? -event.clientY : event.clientX;
 
-  const move = (event: PointerEvent<HTMLButtonElement>) => {
+  const move = (event: PointerEvent<HTMLElement>) => {
     const active = gesture.current;
     if (!active || event.pointerId !== active.pointerId) return;
     const position = positionOf(event);
     const delta = position - active.origin;
     const crossDelta =
       (mobile ? event.clientX : event.clientY) - active.crossOrigin;
-    sample(active, position, event.timeStamp);
-    if (Math.abs(crossDelta) > tapSlop || Math.abs(delta) > tapSlop)
+    if (mobile) sample(active, position, event.timeStamp);
+    if (Math.abs(delta) > tapSlop || (mobile && Math.abs(crossDelta) > tapSlop))
       active.moved = true;
 
-    if (active.moved)
-      panel.current?.style.setProperty(
-        dragSize,
-        `${Math.max(0, active.size + delta)}px`,
-      );
+    if (active.moved) {
+      const size = mobile
+        ? Math.max(0, active.size + delta)
+        : clampSidebarWidth(active.size + delta);
+      panel.current?.style.setProperty(dragSize, `${size}px`);
+      if (!mobile) active.handle.setAttribute("aria-valuenow", String(size));
+    }
     return active;
   };
 
@@ -180,13 +229,16 @@ export function useWorkspaceNavigation() {
     mobile,
     expanded,
     dockExpanded,
-    sidebarExpanded,
+    sidebarWidth,
+    sidebarMin,
+    sidebarMax,
     panel,
     handle,
+    attachHandle,
     changeExpanded,
     cancelGesture,
     handleEvents: {
-      onPointerDown: (event: PointerEvent<HTMLButtonElement>) => {
+      onPointerDown: (event: PointerEvent<HTMLElement>) => {
         if (
           !event.isPrimary ||
           event.button !== 0 ||
@@ -209,12 +261,40 @@ export function useWorkspaceNavigation() {
           samples: [{ position: positionOf(event), time: event.timeStamp }],
         };
         event.currentTarget.setPointerCapture?.(event.pointerId);
+        if (!mobile) {
+          // Touch may hold pointer capture before the separator receives focus.
+          const ownerDocument = event.currentTarget.ownerDocument;
+          const cancelOnEscape = (keyEvent: KeyboardEvent) => {
+            if (keyEvent.key !== "Escape" || !cancelGesture()) return;
+            keyEvent.preventDefault();
+            keyEvent.stopPropagation();
+          };
+          ownerDocument.addEventListener("keydown", cancelOnEscape, true);
+          gesture.current.stopListeningForEscape = () =>
+            ownerDocument.removeEventListener("keydown", cancelOnEscape, true);
+        }
       },
       onPointerMove: move,
-      onPointerUp: (event: PointerEvent<HTMLButtonElement>) => {
+      onPointerUp: (event: PointerEvent<HTMLElement>) => {
         const active = move(event);
         if (!active) return;
-        suppressClick.current = active.moved;
+        if (!mobile) {
+          if (!active.moved) {
+            changeSize(sidebarTarget);
+            return;
+          }
+          const width = clampSidebarWidth(
+            active.size + positionOf(event) - active.origin,
+          );
+          const midpoint = (sidebarMin + sidebarLabelMin) / 2;
+          const next =
+            width < midpoint ? null : Math.max(sidebarLabelMin, width);
+          changeSize(next);
+          return;
+        }
+        // WebKit can omit the click after a tap on a moving sheet. Resolve the
+        // pointer gesture on release and ignore its click if the browser sends one.
+        suppressClick.current = true;
         const distance = positionOf(event) - active.origin;
         const velocity = releaseVelocity(active);
         const flick =
@@ -223,12 +303,12 @@ export function useWorkspaceNavigation() {
           Math.sign(distance) === Math.sign(velocity);
         const element = panel.current;
         if (Math.abs(distance) <= tapSlop || !element) {
-          changeExpanded(expanded);
+          changeExpanded(active.moved ? expanded : !expanded);
           return;
         }
         const style = getComputedStyle(element);
-        const min = parseFloat(mobile ? style.minHeight : style.minWidth);
-        const max = parseFloat(mobile ? style.maxHeight : style.maxWidth);
+        const min = parseFloat(style.minHeight);
+        const max = parseFloat(style.maxHeight);
         const midpoint = (min + max) / 2;
         const size = element.getBoundingClientRect()[dimension];
         const next = flick
@@ -238,23 +318,57 @@ export function useWorkspaceNavigation() {
             : size > midpoint;
         changeExpanded(next, { velocity });
       },
-      onPointerCancel: (event: PointerEvent<HTMLButtonElement>) => {
+      onPointerCancel: (event: PointerEvent<HTMLElement>) => {
         if (gesture.current?.pointerId === event.pointerId) cancelGesture();
       },
-      onLostPointerCapture: (event: PointerEvent<HTMLButtonElement>) => {
+      onLostPointerCapture: (event: PointerEvent<HTMLElement>) => {
         if (gesture.current?.pointerId === event.pointerId) cancelGesture();
       },
-      onClick: (event: React.MouseEvent<HTMLButtonElement>) => {
+      onTouchEnd: (event: React.TouchEvent<HTMLElement>) => {
+        // A compatibility click can land on a link that moved under the finger.
+        if (mobile && suppressClick.current && event.touches.length === 0)
+          event.preventDefault();
+      },
+      onClick: (event: React.MouseEvent<HTMLElement>) => {
+        if (!mobile) return;
         if (event.detail === 0 || !suppressClick.current)
           changeExpanded(!expanded);
         suppressClick.current = false;
       },
-      onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => {
-        const increase = mobile ? "ArrowUp" : "ArrowRight";
-        const decrease = mobile ? "ArrowDown" : "ArrowLeft";
-        if (event.key === increase || event.key === decrease) {
-          event.preventDefault();
-          changeExpanded(event.key === increase);
+      onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+        if (mobile) {
+          if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            changeExpanded(event.key === "ArrowUp");
+          }
+          return;
+        }
+        if (gesture.current) return;
+        switch (event.key) {
+          case "ArrowLeft":
+            event.preventDefault();
+            changeSize(
+              sidebarWidth <= sidebarLabelMin
+                ? null
+                : Math.max(sidebarLabelMin, sidebarWidth - 1),
+            );
+            break;
+          case "ArrowRight":
+            event.preventDefault();
+            changeSize(
+              Math.max(sidebarLabelMin, clampSidebarWidth(sidebarWidth + 1)),
+            );
+            break;
+          case "Home":
+          case "End":
+            event.preventDefault();
+            changeExpanded(event.key === "End");
+            break;
+          case "Enter":
+          case " ":
+            event.preventDefault();
+            if (!event.repeat) changeExpanded(!expanded);
+            break;
         }
       },
     },

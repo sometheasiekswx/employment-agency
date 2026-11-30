@@ -3,7 +3,13 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  type CSSProperties,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import {
   Compass,
   ChevronDown,
@@ -44,7 +50,7 @@ const pages = [
   {
     href: "/search/",
     label: "Search preferences",
-    compactLabel: "Prefs",
+    compactLabel: "Search",
     icon: <SlidersHorizontal />,
   },
   {
@@ -72,10 +78,12 @@ function initials(name: string) {
 function ProfileContext({
   profile,
   locations,
+  detailsOpen,
   children,
 }: {
   profile?: Profile;
   locations: string[];
+  detailsOpen?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -84,7 +92,7 @@ function ProfileContext({
       <p className="profile-context-name">
         {profile?.name || "No search profile"}
       </p>
-      <details className="profile-context-details">
+      <details className="profile-context-details" open={detailsOpen}>
         <summary>
           Profile details <ChevronDown size={15} aria-hidden="true" />
         </summary>
@@ -124,9 +132,12 @@ export function Shell({ children }: { children: ReactNode }) {
     mobile,
     expanded,
     dockExpanded,
-    sidebarExpanded,
+    sidebarWidth,
+    sidebarMin,
+    sidebarMax,
     panel,
     handle,
+    attachHandle,
     handleEvents,
     changeExpanded,
     cancelGesture,
@@ -217,7 +228,10 @@ export function Shell({ children }: { children: ReactNode }) {
           href={href}
           className="workspace-nav-link nav-item"
           aria-label={
-            mobile && compactLabel && !expanded
+            mobile &&
+            !expanded &&
+            compactLabel &&
+            !label.startsWith(compactLabel)
               ? `${compactLabel}, ${label}`
               : label
           }
@@ -240,8 +254,12 @@ export function Shell({ children }: { children: ReactNode }) {
     </nav>
   );
   const railContext = (
-    <div key="context" className="rail-context" inert={!expanded}>
-      <ProfileContext profile={profile} locations={locations}>
+    <div key="context" className="rail-context" inert={mobile && !dockExpanded}>
+      <ProfileContext
+        profile={profile}
+        locations={locations}
+        detailsOpen={mobile ? dockExpanded : undefined}
+      >
         <p className="rail-summary">
           <span>
             <strong>{state.jobs.length}</strong>{" "}
@@ -309,7 +327,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <div
       className="workspace"
       onDragStartCapture={(event) => {
-        // WebKit can start dragging a link that moves under the original grip position.
+        // WebKit can start dragging a link that moves under the pointer during a resize.
         if (panel.current?.hasAttribute("data-dragging"))
           event.preventDefault();
       }}
@@ -344,8 +362,8 @@ export function Shell({ children }: { children: ReactNode }) {
           // Keep keyboard focus clear of both the masthead and the fixed dock.
           const bounds = target.getBoundingClientRect();
           const top = Math.max(0, header.getBoundingClientRect().bottom) + 8;
-          const dock = panel.current;
-          const bottom = (dock?.getBoundingClientRect().top ?? innerHeight) - 8;
+          const bottom =
+            (handle.current?.getBoundingClientRect().top ?? innerHeight) - 8;
           const offset =
             bounds.top < top
               ? bounds.top - top
@@ -364,7 +382,13 @@ export function Shell({ children }: { children: ReactNode }) {
         aria-label="Workspace navigation"
         data-expanded={expanded}
         data-dock-expanded={dockExpanded}
-        data-sidebar-expanded={sidebarExpanded}
+        style={
+          {
+            "--workspace-sidebar-compact": `${sidebarMin}px`,
+            "--workspace-sidebar-full": `${sidebarMax}px`,
+            "--workspace-sidebar-width": `${sidebarWidth}px`,
+          } as CSSProperties
+        }
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
           const canceled = cancelGesture();
@@ -405,28 +429,42 @@ export function Shell({ children }: { children: ReactNode }) {
             className="brand-glyph"
           />
         </Link>
-        <button
-          ref={handle}
-          type="button"
-          className="workspace-navigation-handle"
-          aria-label={
-            expanded
-              ? "Collapse workspace navigation"
-              : "Expand workspace navigation"
-          }
-          aria-expanded={expanded}
-          aria-controls="workspace-navigation-content"
-          {...handleEvents}
-        >
-          <span className="workspace-navigation-grip" aria-hidden="true" />
-        </button>
+        {mobile ? (
+          <button
+            ref={attachHandle}
+            type="button"
+            className="workspace-navigation-handle"
+            aria-label={
+              dockExpanded
+                ? "Collapse workspace navigation"
+                : "Expand workspace navigation"
+            }
+            aria-expanded={dockExpanded}
+            aria-controls="workspace-navigation-content"
+            {...handleEvents}
+          />
+        ) : (
+          <div
+            ref={attachHandle}
+            className="workspace-navigation-handle"
+            role="separator"
+            tabIndex={0}
+            aria-label="Workspace navigation"
+            aria-orientation="vertical"
+            aria-controls="workspace-navigation-content"
+            aria-valuemin={sidebarMin}
+            aria-valuemax={sidebarMax}
+            aria-valuenow={sidebarWidth}
+            {...handleEvents}
+          />
+        )}
         <div
           className="workspace-navigation-scroll"
           id="workspace-navigation-content"
         >
           {mobile ? [workspaceNav, railContext] : [railContext, workspaceNav]}
           <div className="rail-bottom">
-            <div className="rail-identity" inert={!expanded}>
+            <div className="rail-identity" inert={mobile && !dockExpanded}>
               <span className="workspace-avatar" aria-hidden="true">
                 {avatar}
               </span>

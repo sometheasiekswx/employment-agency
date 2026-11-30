@@ -23,7 +23,7 @@ const primaryBounds = (page) =>
 const opportunityViews = (page) =>
   page.getByRole("group", { name: "Opportunity views", exact: true });
 const preferencesLink = (page) =>
-  primaryLink(page, /^(?:Prefs, )?Search preferences$/);
+  primaryLink(page, "Search preferences");
 const workspaceOptions = (page) => page.getByLabel(/workspace options/i);
 // Let Next finish prefetching before the test replaces the entire document.
 const openPage = (page, url) => page.goto(url, { waitUntil: "networkidle" });
@@ -732,14 +732,26 @@ async function checkViewSpacing(page, width) {
     ]) {
       await page.setViewportSize({ width, height: 1000 });
       await checkViewSpacing(page, width);
+      const desktopEdge = page.getByRole("separator", {
+        name: "Workspace navigation",
+        exact: true,
+      });
       if (width <= 900) {
         await checkCompactNavigation(page, width);
+        await desktopEdge.waitFor({ state: "hidden" });
         assert.equal(
           await preferencesLink(page).locator(".nav-label").innerText(),
-          "Prefs",
-          "The slim dock displays the short label for Search preferences",
+          "Search",
+          "The slim dock displays Search with the Search preferences accessible name",
+        );
+      } else {
+        await desktopEdge.waitFor();
+        assert.equal(
+          await preferencesLink(page).locator(".nav-label").innerText(),
+          "Search preferences",
         );
       }
+      assert.equal(await preferencesLink(page).getAttribute("href"), "/search/");
       assert.equal(
         await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
@@ -897,7 +909,7 @@ async function checkViewSpacing(page, width) {
     await page.evaluate(() => (document.documentElement.style.fontSize = ""));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page
-      .getByRole("button", { name: "Collapse workspace navigation", exact: true })
+      .getByRole("separator", { name: "Workspace navigation", exact: true })
       .waitFor();
     await page.locator(".rail-context").waitFor();
     await page.evaluate(

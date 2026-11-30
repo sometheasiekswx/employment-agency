@@ -14,6 +14,8 @@ const grip = (page) =>
   page.getByRole("button", {
     name: /^(Expand|Collapse) workspace navigation$/,
   });
+const separator = (page) =>
+  page.getByRole("separator", { name: "Workspace navigation", exact: true });
 const jobsTabs = (page) =>
   page.getByRole("group", { name: "Opportunity views", exact: true });
 const firstCompany = (page) =>
@@ -32,7 +34,7 @@ function waitForSize(page, mobile, expected) {
   return page.waitForFunction(
     ({ mobile, expected, shell }) => {
       const rect = document.querySelector(shell)?.getBoundingClientRect();
-      return rect && Math.abs(rect[mobile ? "height" : "width"] - expected) < 1;
+      return rect && Math.abs(rect[mobile ? "height" : "width"] - expected) < 0.5;
     },
     { mobile, expected, shell },
   );
@@ -51,16 +53,16 @@ async function waitForExpanded(page, expanded) {
   );
 }
 
-async function measureStops(page, mobile) {
+async function measureDockStops(page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await waitForExpanded(page, !mobile);
-  const initial = await axisSize(page, mobile);
+  await waitForExpanded(page, false);
+  const small = await axisSize(page, true);
   await grip(page).press("Enter");
-  await waitForExpanded(page, mobile);
-  const alternate = await axisSize(page, mobile);
+  await waitForExpanded(page, true);
+  const large = await axisSize(page, true);
   await grip(page).press("Space");
-  await waitForExpanded(page, !mobile);
-  assert.equal(await axisSize(page, mobile), initial);
+  await waitForExpanded(page, false);
+  assert.equal(await axisSize(page, true), small);
   assert.equal(
     await dock(page).evaluate(
       (node) =>
@@ -71,17 +73,16 @@ async function measureStops(page, mobile) {
     0,
     "Keyboard toggling under reduced motion settles without an animation",
   );
-  const [small, large] = mobile ? [initial, alternate] : [alternate, initial];
   assert.ok(
     large - small >= 32,
     "The two navigation positions are visibly distinct",
   );
-  await grip(page).press(mobile ? "ArrowUp" : "ArrowLeft");
-  await waitForExpanded(page, mobile);
-  await waitForSize(page, mobile, alternate);
-  await grip(page).press(mobile ? "ArrowDown" : "ArrowRight");
-  await waitForExpanded(page, !mobile);
-  await waitForSize(page, mobile, initial);
+  await grip(page).press("ArrowUp");
+  await waitForExpanded(page, true);
+  await waitForSize(page, true, large);
+  await grip(page).press("ArrowDown");
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   return { small, large, travel: large - small };
 }
@@ -114,7 +115,8 @@ async function startPointer(page, session, point, timestamp) {
 }
 
 async function startGripDrag(page, mobile, session, options = {}) {
-  const point = options.point ?? center(await grip(page).boundingBox());
+  const handle = mobile ? grip(page) : separator(page);
+  const point = options.point ?? center(await handle.boundingBox());
   const viewport = page.viewportSize();
   const pointer = await startPointer(page, session, point, options.timestamp);
   const clip = (coordinate, size) =>
@@ -167,6 +169,148 @@ async function checkNarrowRailContent(page) {
     "During a held drag, the visible brand and labels stay within the narrow rail",
   );
   assert.equal(await destinations(page).getByRole("link").count(), 5);
+}
+
+async function checkCompactRailTargets(page, expandedGlyphSizes) {
+  const rail = dock(page);
+  await rail.getByRole("button", { name: /^Color theme:/ }).waitFor();
+  const failures = await rail.evaluate((node) => {
+    const railBox = node.getBoundingClientRect();
+    const x = railBox.left + railBox.width / 2;
+    const targets = [
+      [node.querySelector(".brand"), ".brand-glyph"],
+      ...Array.from(node.querySelectorAll(".workspace-nav a"), (link) => [
+        link,
+        ".workspace-nav-icon svg",
+      ]),
+      [node.querySelector(".desktop-appearance button"), "svg"],
+    ];
+    return targets.flatMap(([target, selector]) => {
+      const bounds = target.getBoundingClientRect();
+      const icon = target.querySelector(selector).getBoundingClientRect();
+      const centered = Math.abs(icon.left + icon.width / 2 - x) <= 1;
+      const largeEnough = bounds.width >= 44 && bounds.height >= 44;
+      const y = bounds.top + bounds.height / 2;
+      const reachable = [-21, 0, 21].every((offset) =>
+        target.contains(document.elementFromPoint(x + offset, y)),
+      );
+      return centered && largeEnough && reachable
+        ? []
+        : [
+            {
+              label: target.getAttribute("aria-label") || target.title,
+              centered,
+              largeEnough,
+              reachable,
+            },
+          ];
+    });
+  });
+  assert.deepEqual(
+    failures,
+    [],
+    "Compact rail controls are centered and reachable across 44px",
+  );
+  const geometry = await rail.evaluate((node) => {
+    const box = (element) => element.getBoundingClientRect();
+    const mark = box(node.querySelector(".brand-glyph"));
+    const links = [...node.querySelectorAll(".workspace-nav a")].map(box);
+    const divider = box(node.querySelector(".rail-bottom"));
+    const theme = box(node.querySelector(".desktop-appearance button"));
+    return {
+      mark: { width: mark.width, height: mark.height },
+      linkGaps: links.slice(1).map((link, index) => link.top - links[index].bottom),
+      linkSteps: links.slice(1).map((link, index) => link.top - links[index].top),
+      dividerGap: divider.top - links.at(-1).bottom,
+      themeGap: theme.top - divider.top,
+    };
+  });
+  assert.deepEqual(geometry.mark, { width: 40, height: 40 });
+  assert.deepEqual(await railGlyphSizes(page), expandedGlyphSizes);
+  assert.deepEqual(geometry.linkGaps, [2, 2, 2, 2]);
+  assert.deepEqual(geometry.linkSteps, [46, 46, 46, 46]);
+  assert.equal(geometry.dividerGap, 8);
+  assert.equal(geometry.themeGap, 9);
+}
+
+function railGlyphSizes(page) {
+  return dock(page)
+    .locator(".workspace-nav-icon svg, .desktop-appearance button svg")
+    .evaluateAll((icons) =>
+      icons.map((icon) => {
+        const { width, height } = icon.getBoundingClientRect();
+        return { width, height };
+      }),
+    );
+}
+
+async function checkRailIdentity(page, description) {
+  const identity = dock(page).locator(".rail-identity");
+  assert.equal(await identity.locator(".workspace-owner strong").innerText(), "Alex Morgan");
+  assert.equal(await identity.locator(".workspace-mode").innerText(), "Local workspace");
+  const problems = await identity.evaluate((node) => {
+    const rail = node.closest(".workspace-header");
+    const bounds = rail.getBoundingClientRect();
+    const visible = (element) => element.getBoundingClientRect().width > 0;
+    const problems = [];
+    const words = node.querySelectorAll(".workspace-owner strong, .workspace-mode");
+    for (const label of words) {
+      for (const child of label.childNodes) {
+        if (child.nodeType !== Node.TEXT_NODE) continue;
+        for (const word of child.textContent.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(child, word.index);
+          range.setEnd(child, word.index + word[0].length);
+          const parts = [...range.getClientRects()];
+          if (
+            parts.length !== 1 ||
+            parts.some(
+              (part) =>
+                part.left < Math.max(0, bounds.left) ||
+                part.right > Math.min(innerWidth, bounds.right) ||
+                part.top < Math.max(0, bounds.top) ||
+                part.bottom > Math.min(innerHeight, bounds.bottom),
+            )
+          ) {
+            problems.push(word[0]);
+          }
+        }
+      }
+    }
+    const theme = rail.querySelector(".desktop-appearance button");
+    if (theme && visible(theme)) {
+      const control = theme.getBoundingClientRect();
+      const owner = node.getBoundingClientRect();
+      if (
+        control.left < owner.right && control.right > owner.left &&
+        control.top < owner.bottom && control.bottom > owner.top
+      ) {
+        problems.push("theme control overlaps identity");
+      }
+      if (control.left < bounds.left || control.right > bounds.right) {
+        problems.push("theme control extends past rail edge");
+      }
+    }
+    return problems;
+  });
+  assert.deepEqual(problems, [], description);
+}
+
+async function checkEnlargedDockIdentity(page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => (document.documentElement.style.fontSize = "200%"));
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await grip(page).press("Enter");
+    await waitForExpanded(page, true);
+    await dock(page).locator(".rail-identity").evaluate((node) =>
+      node.scrollIntoView({ block: "nearest" }),
+    );
+    await checkRailIdentity(page, `Expanded dock identity at ${width}px and 200% text`);
+    await grip(page).press("Enter");
+    await waitForExpanded(page, false);
+  }
+  await page.evaluate(() => (document.documentElement.style.fontSize = ""));
 }
 
 async function checkEnlargedDockLabels(page) {
@@ -239,77 +383,230 @@ async function checkEnlargedDockLabels(page) {
   await page.evaluate(() => (document.documentElement.style.fontSize = ""));
 }
 
-async function gestureJourney(page, mobile, session) {
-  const { small, large, travel } = await measureStops(page, mobile);
+async function checkDockProfile(page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const dockViewport = page.viewportSize();
+  const details = dock(page).locator(".rail-context .profile-context-details");
+  const disclosure = details.getByText("Profile details", { exact: true });
+  const fields = details.locator("dl > div");
+  const search = destinations(page).getByRole("link", {
+    name: "Search preferences",
+    exact: true,
+  });
+
+  for (const { width, height } of [
+    dockViewport,
+    { width: 320, height: 844 },
+    { width: 690, height: 900 },
+    { width: 844, height: 320 },
+  ]) {
+    await page.setViewportSize({ width, height });
+    await waitForExpanded(page, false);
+    await destinations(page).waitFor();
+    if (height < 480) {
+      await page.evaluate(() => window.scrollTo(0, 180));
+      await page.waitForFunction(() => window.scrollY > 80);
+    }
+    const shortSearchLabel = destinations(page).locator('a[href="/search/"] .nav-label');
+    assert.equal(await shortSearchLabel.innerText(), "Search");
+    assert.equal(await search.getAttribute("href"), "/search/");
+    await grip(page).press("Enter");
+    await waitForExpanded(page, true);
+
+    const rail = await dock(page).boundingBox();
+    const header = page.locator(".workspace-topbar");
+    const masthead = await header.boundingBox();
+    assert.ok(
+      masthead.y + masthead.height > 0 &&
+        rail.height > height * 0.65 &&
+        Math.abs(rail.y - (masthead.y + masthead.height)) <= 1,
+      `Expanded dock meets the visible header at ${width}×${height}`,
+    );
+    const handleBox = await grip(page).boundingBox();
+    assert.ok(
+      handleBox.y >= rail.y - 1 &&
+        handleBox.y + handleBox.height <= rail.y + rail.height &&
+        handleBox.height >= 23 &&
+        handleBox.height <= 25,
+      "The expanded dock handle stays inside the sheet",
+    );
+    for (const targets of [
+      header.locator("button:visible, summary:visible"),
+      destinations(page).getByRole("link"),
+    ]) {
+      assert.ok(await targets.count() > 0);
+      assert.deepEqual(
+        await targets.evaluateAll((controls) =>
+          controls.flatMap((control) => {
+            const { left, top, width, height } = control.getBoundingClientRect();
+            const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+            return control.contains(hit) ? [] : [control.textContent.trim()];
+          }),
+        ),
+        [],
+        `Header controls and the first nav row remain reachable at ${width}×${height}`,
+      );
+    }
+    assert.equal(
+      await search.locator(".nav-label").innerText(),
+      "Search preferences",
+    );
+    await details.locator("dl").waitFor();
+    assert.equal(await fields.filter({ visible: true }).count(), 4);
+    assert.deepEqual(await fields.locator("dt").allInnerTexts(),
+      ["Role family", "Locations", "Work model", "Seniority"],
+    );
+    for (const value of await fields.locator("dd").allInnerTexts()) assert.ok(value.trim());
+
+    if (height < 480) {
+      const scrolling = dock(page).locator(".workspace-navigation-scroll");
+      const overflow = await scrolling.evaluate((node) => ({
+        scrollable: node.scrollHeight > node.clientHeight,
+        overflow: getComputedStyle(node).overflowY,
+      }));
+      assert.deepEqual(overflow, { scrollable: true, overflow: "auto" });
+      await fields.last().scrollIntoViewIfNeeded();
+      assert.ok(await scrolling.evaluate((node) => node.scrollTop > 0));
+    }
+
+    await disclosure.press("Enter");
+    await details.locator("dl").waitFor({ state: "hidden" });
+    await grip(page).press("Enter");
+    await waitForExpanded(page, false);
+    await grip(page).press("Enter");
+    await waitForExpanded(page, true);
+    await details.locator("dl").waitFor();
+    assert.equal(await fields.filter({ visible: true }).count(), 4);
+    await grip(page).press("Enter");
+    await waitForExpanded(page, false);
+  }
+  await page.setViewportSize(dockViewport);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+async function dockJourney(page, session) {
+  const { small, large, travel } = await measureDockStops(page);
   const before = page.url();
   const historyLength = await page.evaluate(() => history.length);
   const tabs = await jobsTabs(page).boundingBox();
-  const opening = mobile ? 1 : -1;
   const near = travel * 0.26;
   const far = travel * 0.71;
-  const start = mobile ? small : large;
-  const end = mobile ? large : small;
-  let gesture = await startGripDrag(page, mobile, session);
-  await gesture.move(opening * near);
-  const first = await checkPartial(page, mobile, small + 4, large - 4);
-  await waitForExpanded(page, !mobile);
-  await page.waitForTimeout(190);
-  await gesture.end();
-  await waitForSize(page, mobile, start);
-  await waitForExpanded(page, !mobile);
-
-  gesture = await startGripDrag(page, mobile, session);
-  await gesture.move(opening * near);
-  await checkPartial(page, mobile, small + 4, large - 4);
-  await gesture.move(opening * far);
-  await checkPartial(
-    page,
-    mobile,
-    mobile ? first + 8 : small + 4,
-    mobile ? large - 4 : first - 8,
-  );
-  if (!mobile) {
-    const narrow = small + 27;
-    await gesture.move(narrow - large);
-    await checkPartial(page, false, narrow - 2, narrow + 2);
-    await checkNarrowRailContent(page);
-  }
-  await page.waitForTimeout(190);
-  await gesture.end();
-  await waitForExpanded(page, mobile);
-  await waitForSize(page, mobile, end);
-  const endHandle = await grip(page).boundingBox();
-  if (mobile) {
-    assert.deepEqual(
-      await jobsTabs(page).boundingBox(),
-      tabs,
-      "Expanding the dock leaves the Jobs tabs in place",
-    );
-    const identityFits = await dock(page).evaluate((rail) => {
-      const region = rail.querySelector(".workspace-navigation-scroll");
-      const identity = region.querySelector(".rail-identity");
-      const bounds = identity.getBoundingClientRect();
-      const top = region.getBoundingClientRect().top + region.clientTop;
-      return (
-        bounds.height > 0 &&
-        bounds.top >= top - 1 &&
-        bounds.bottom <= top + region.clientHeight + 1
-      );
+  const { width } = page.viewportSize();
+  const lineStyle = () =>
+    grip(page).evaluate((node) => {
+      const line = getComputedStyle(node, "::after");
+      return {
+        height: Number.parseFloat(line.height),
+        width: Number.parseFloat(line.width),
+        color: line.backgroundColor,
+      };
     });
-    assert.ok(
-      identityFits,
-      "The 390px expanded dock shows the whole identity row",
-    );
-  }
+  const focused = await lineStyle();
+  assert.equal(focused.height, 3, "Keyboard focus highlights the dock edge");
+  await grip(page).evaluate((node) => node.blur());
+  const idleLine = await lineStyle();
+  assert.equal(idleLine.height, 1, "The dock edge rests as a thin line");
+  assert.equal(idleLine.width, width, "The thin line spans the dock");
+  assert.notEqual(focused.color, idleLine.color);
+  assert.ok(small >= 60 && small <= 67, `The typical compact dock measures ${small}px`);
+  const rail = await dock(page).boundingBox();
+  const tabsRow = await destinations(page).boundingBox();
+  const band = tabsRow.y - rail.y;
+  assert.ok(band >= 10 && band <= 13, `The compact dock has a ${band}px top band`);
+  const grabber = await grip(page).evaluate((node) => {
+    const style = getComputedStyle(node, "::before");
+    return {
+      width: Number.parseFloat(style.width),
+      height: Number.parseFloat(style.height),
+      left: Number.parseFloat(style.left),
+      color: style.backgroundColor,
+    };
+  });
+  assert.equal(grabber.width, 32);
+  assert.equal(grabber.height, 3);
+  assert.ok(Math.abs(grabber.left + grabber.width / 2 - width / 2) <= 1);
+  assert.notEqual(grabber.color, "rgba(0, 0, 0, 0)");
+  const dockEdge = async (x) => ({ x, y: (await dock(page).boundingBox()).y + 1 });
+  const dragFromEdge = async (x) =>
+    startGripDrag(page, true, session, { point: await dockEdge(x) });
+  const tapEdge = async (x, useTouchscreen = false) => {
+    const point = await dockEdge(x);
+    if (useTouchscreen && !session) {
+      await page.touchscreen.tap(point.x, point.y);
+      return;
+    }
+    const tap = await startPointer(page, session, point);
+    await tap.end();
+  };
+  const left = 1;
+  const right = width - 2;
 
-  gesture = await startGripDrag(page, mobile, session);
-  await gesture.move(-opening * near);
-  await checkPartial(page, mobile, small + 4, large - 4);
-  await gesture.move(-opening * far);
+  // Reverse promptly near the end of the opening animation at the physical edge.
+  await tapEdge(left);
+  await waitForExpanded(page, true);
+  await waitForSize(page, true, large);
+  await tapEdge(right);
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
+  await tapEdge(right);
+  await waitForExpanded(page, true);
+  await waitForSize(page, true, large);
+  await tapEdge(left);
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
+
+  let gesture = await dragFromEdge(left);
+  await gesture.move(near);
+  const first = await checkPartial(page, true, small + 4, large - 4);
+  const dragging = await lineStyle();
+  assert.equal(dragging.height, idleLine.height);
+  assert.notEqual(dragging.color, idleLine.color);
+  await waitForExpanded(page, false);
   await page.waitForTimeout(190);
   await gesture.end();
-  await waitForExpanded(page, !mobile);
-  await waitForSize(page, mobile, start);
+  await waitForSize(page, true, small);
+  await waitForExpanded(page, false);
+
+  gesture = await dragFromEdge(right);
+  await gesture.move(near);
+  await checkPartial(page, true, small + 4, large - 4);
+  await gesture.move(far);
+  await checkPartial(page, true, first + 8, large - 4);
+  await page.waitForTimeout(190);
+  await gesture.end();
+  await waitForExpanded(page, true);
+  await waitForSize(page, true, large);
+  const endHandle = await grip(page).boundingBox();
+  assert.deepEqual(
+    await jobsTabs(page).boundingBox(),
+    tabs,
+    "Expanding the dock leaves the Jobs tabs in place",
+  );
+  const identityFits = await dock(page).evaluate((rail) => {
+    const region = rail.querySelector(".workspace-navigation-scroll");
+    const identity = region.querySelector(".rail-identity");
+    const bounds = identity.getBoundingClientRect();
+    const top = region.getBoundingClientRect().top + region.clientTop;
+    return (
+      bounds.height > 0 &&
+      bounds.top >= top - 1 &&
+      bounds.bottom <= top + region.clientHeight + 1
+    );
+  });
+  assert.ok(
+    identityFits,
+    "The 390px expanded dock shows the whole identity row",
+  );
+
+  gesture = await dragFromEdge(left);
+  await gesture.move(-near);
+  await checkPartial(page, true, small + 4, large - 4);
+  await gesture.move(-far);
+  await page.waitForTimeout(190);
+  await gesture.end();
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
 
   // A quick directional pull can cross the projected midpoint from within the
   // origin's half of the range. The pause separates the fast movement from setup.
@@ -353,16 +650,16 @@ async function gestureJourney(page, mobile, session) {
   // input timestamps so a busy runner still presents a fast touch gesture.
   const startTime = Date.now() / 1_000 - 0.05;
   const offsets = [0, 0.12, 0.136, 0.152];
-  gesture = await startGripDrag(page, mobile, session, {
+  gesture = await startGripDrag(page, true, session, {
     timestamp: session ? () => startTime + offsets.shift() : undefined,
   });
   await page.waitForTimeout(100);
-  await gesture.move(opening * (travel * 0.12));
+  await gesture.move((travel * 0.12));
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  await gesture.move(opening * (travel * 0.42));
+  await gesture.move((travel * 0.42));
   await gesture.end();
   try {
-    await waitForExpanded(page, mobile);
+    await waitForExpanded(page, true);
   } catch (error) {
     throw new Error(
       "Fast flick failed. Input events " +
@@ -373,7 +670,7 @@ async function gestureJourney(page, mobile, session) {
     );
   }
   const flick = await page.evaluate(() => window.readFlickSamples());
-  await waitForSize(page, mobile, end);
+  await waitForSize(page, true, large);
   const release = flick.find(({ event }) => event === "pointerup");
   assert.ok(
     release?.trusted,
@@ -403,12 +700,12 @@ async function gestureJourney(page, mobile, session) {
   );
 
   if (session) {
-    gesture = await startGripDrag(page, mobile, session);
-    await gesture.move(-opening * far);
-    await checkPartial(page, mobile, small + 4, large - 4);
+    gesture = await dragFromEdge(right);
+    await gesture.move(-far);
+    await checkPartial(page, true, small + 4, large - 4);
     await gesture.end(true);
-    await waitForSize(page, mobile, end);
-    await waitForExpanded(page, mobile);
+    await waitForSize(page, true, large);
+    await waitForExpanded(page, true);
   }
 
   // Interrupt capture on the real pointerdown. WebKit has no CDP touch-drag API,
@@ -425,9 +722,9 @@ async function gestureJourney(page, mobile, session) {
         );
       }),
   );
-  gesture = await startGripDrag(page, mobile, null);
-  await gesture.move(-opening * far);
-  await checkPartial(page, mobile, small + 4, large - 4);
+  gesture = await startGripDrag(page, true, null);
+  await gesture.move(-far);
+  await checkPartial(page, true, small + 4, large - 4);
   await grip(page).evaluate(
     (node, id) => {
       if (!node.hasPointerCapture(id))
@@ -437,38 +734,45 @@ async function gestureJourney(page, mobile, session) {
     await pointerId,
   );
   // Releasing capture is applied on the next pointer event.
-  await gesture.move(-opening * (far + 1));
+  await gesture.move(-(far + 1));
   await gesture.end();
-  await waitForSize(page, mobile, end);
-  await waitForExpanded(page, mobile);
+  await waitForSize(page, true, large);
+  await waitForExpanded(page, true);
 
-  gesture = await startGripDrag(page, mobile, session);
-  await gesture.move(-opening * 2);
+  gesture = await startGripDrag(page, true, session);
+  await gesture.move(-2);
   await gesture.end();
-  await waitForExpanded(page, !mobile);
-  await waitForSize(page, mobile, start);
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
+  assert.equal(page.url(), before, "Closing at the tap threshold cannot click a dock link");
 
   // Re-grab while the panel is still settling. Its current handle and final
   // handle overlap, so the browser doesn't have to hit a fast-moving target.
-  gesture = await startGripDrag(page, mobile, session);
-  await gesture.move(opening * far);
+  gesture = await startGripDrag(page, true, session);
+  await gesture.move(far);
   await page.waitForTimeout(190);
   await gesture.end();
-  const overlap = (mobile ? endHandle.height : endHandle.width) / 2 - 1;
-  await checkPartial(
-    page,
-    mobile,
-    mobile ? large - overlap : small + 1,
-    mobile ? large - 1 : small + overlap,
-  );
-  gesture = await startGripDrag(page, mobile, session, {
+  const overlap = endHandle.height / 2 - 1;
+  await checkPartial(page, true, large - overlap, large - 1);
+  gesture = await startGripDrag(page, true, session, {
     point: center(endHandle),
   });
-  await gesture.move(-opening * travel);
+  await gesture.move(-travel);
   await page.waitForTimeout(190);
   await gesture.end();
-  await waitForExpanded(page, !mobile);
-  await waitForSize(page, mobile, start);
+  await waitForExpanded(page, false);
+  await waitForSize(page, true, small);
+
+  // WebKit has native touch taps and uses trusted mouse input for the drag
+  // fallback above. Exercise the native rapid reversal without mixing inputs.
+  if (!session) {
+    await tapEdge(left, true);
+    await waitForExpanded(page, true);
+    await waitForSize(page, true, large);
+    await tapEdge(right, true);
+    await waitForExpanded(page, false);
+    await waitForSize(page, true, small);
+  }
 
   assert.equal(
     page.url(),
@@ -492,26 +796,302 @@ async function gestureJourney(page, mobile, session) {
     await jobsTabs(page).getByRole("button", { pressed: true }).innerText(),
     "Jobs",
   );
-  if (mobile) assert.deepEqual(await jobsTabs(page).boundingBox(), tabs);
+  assert.deepEqual(await jobsTabs(page).boundingBox(), tabs);
+  return { small, large };
+}
 
-  if (!mobile) {
-    assert.ok((await dock(page).boundingBox()).x <= 1);
-    await grip(page).click();
-    await waitForExpanded(page, false);
-    await waitForSize(page, false, small);
-    await destinations(page)
-      .getByRole("link", { name: "History", exact: true })
-      .click();
-    await page.waitForURL(base + "/history/");
-    await waitForExpanded(page, false);
+async function railJourney(page, session) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const handle = separator(page);
+  const small = session ? 88 : 80;
+  const labeled = 219;
+  const large = 272;
+  const { height } = page.viewportSize();
+  const top = 2;
+  const middle = Math.floor(height / 2);
+  const bottom = height - 2;
+  const before = page.url();
+  const historyLength = await page.evaluate(() => history.length);
+
+  const atEdge = async (y) => {
+    const rail = await dock(page).boundingBox();
+    return { x: rail.x + rail.width - 1, y };
+  };
+  const lineStyle = () =>
+    handle.evaluate((node) => {
+      const line = getComputedStyle(node, "::after");
+      return {
+        color: line.backgroundColor,
+        height: Number.parseFloat(line.height),
+        width: Number.parseFloat(line.width),
+        cursor: getComputedStyle(node).cursor,
+      };
+    });
+  const expectWidth = async (width) => {
+    await waitForSize(page, false, width);
+    assert.equal(await handle.getAttribute("aria-valuenow"), String(width));
+  };
+  const dragTo = async (y, width) => {
+    const start = await axisSize(page, false);
+    const drag = await startGripDrag(page, false, session, {
+      point: await atEdge(y),
+    });
+    await drag.move(width - start);
+    const expected = Math.max(small, Math.min(large, width));
+    try {
+      await waitForSize(page, false, expected);
+    } catch (error) {
+      throw new Error(
+        `Dragging the rail from ${start}px at y=${y} should reach ${expected}px live (measured ${await axisSize(page, false)}px)`,
+        { cause: error },
+      );
+    }
+    return drag;
+  };
+
+  // Check the first pointer gesture before any keyboard or programmatic focus
+  // input in this context. Start at the measured rail edge.
+  await waitForSize(page, false, large);
+  const expandedGlyphSizes = await railGlyphSizes(page);
+  assert.deepEqual(expandedGlyphSizes, [
+    ...Array.from({ length: 5 }, () => ({ width: 19, height: 19 })),
+    { width: 18, height: 18 },
+  ]);
+  const idleLine = await lineStyle();
+  assert.equal(idleLine.width, 1, "The fresh rail edge is one pixel wide");
+  if (!session) {
+    const point = await atEdge(top);
+    await page.mouse.move(point.x, point.y);
+    const hover = await lineStyle();
+    assert.equal(hover.width, idleLine.width, "Mouse hover keeps a thin edge");
+    assert.notEqual(hover.color, idleLine.color);
+  }
+  const firstDrag = await dragTo(top, 232);
+  const draggingLine = await lineStyle();
+  assert.equal(
+    draggingLine.width,
+    idleLine.width,
+    "First pointer drag keeps a thin edge",
+  );
+  assert.notEqual(draggingLine.color, idleLine.color);
+  await firstDrag.end();
+  await expectWidth(232);
+  if (!session) await page.mouse.move(4, middle);
+  assert.deepEqual(
+    await lineStyle(),
+    idleLine,
+    "First pointer release restores the idle edge",
+  );
+  for (const [y, from, to] of [
+    [top, 232, labeled],
+    [middle, labeled, 240],
+    [middle, 240, labeled],
+    [bottom, labeled, 250],
+    [bottom, 250, labeled],
+  ]) {
+    await waitForSize(page, false, from);
+    const drag = await dragTo(y, to);
+    await drag.end();
+    await expectWidth(to);
+    await checkNarrowRailContent(page);
+    const links = destinations(page).getByRole("link");
     assert.equal(
-      await destinations(page)
-        .locator('[aria-current="page"]')
-        .getAttribute("href"),
-      "/history/",
+      await destinations(page).getByRole("link", { name: "History", exact: true }).count(),
+      1,
+      "History keeps its accessible name at custom widths",
+    );
+    assert.equal(await links.locator(".nav-label:visible").count(), 5);
+    assert.ok(
+      await links.locator(".nav-label").evaluateAll((labels) =>
+        labels.every((label) => getComputedStyle(label).opacity === "1"),
+      ),
+      "Settled widths 219px and above have legible labels",
     );
   }
-  return { small, large };
+
+  assert.equal(await handle.getAttribute("aria-orientation"), "vertical");
+  assert.equal(await handle.getAttribute("aria-valuemin"), String(small));
+  assert.equal(await handle.getAttribute("aria-valuemax"), String(large));
+  const controlled = await handle.getAttribute("aria-controls");
+  assert.ok(
+    controlled &&
+      (await dock(page).evaluate(
+        (rail, id) => rail.contains(document.getElementById(id)),
+        controlled,
+      )),
+    "The named separator controls the navigation pane",
+  );
+  assert.equal(await grip(page).count(), 0);
+  assert.equal(await page.url(), before);
+  assert.equal(await page.evaluate(() => history.length), historyLength);
+  assert.equal(await page.getByRole("dialog").count(), 0);
+
+  // Start from the far endpoint so nearby release widths still clear drag slop.
+  const midpoint = (small + labeled) / 2;
+  for (const [key, releaseWidth, settledWidth, pause] of [
+    ["End", 111, small, 0],
+    ["End", 151, session ? small : labeled, 0],
+    ["End", 191, labeled, 180],
+    ["End", Math.floor(midpoint), small, 0],
+    ["End", Math.ceil(midpoint), labeled, 0],
+    ["End", 213, labeled, 0],
+    ["End", labeled - 1, labeled, 0],
+    ["End", labeled, labeled, 0],
+    ["End", labeled + 1, labeled + 1, 0],
+    ["Home", 259, 259, 180],
+    ["Home", 260, 260, 0],
+    ["Home", 271, 271, 0],
+    ["End", small - 40, small, 0],
+    ["Home", large + 40, large, 0],
+  ]) {
+    await handle.press(key);
+    await expectWidth(key === "End" ? large : small);
+    const drag = await dragTo(middle, releaseWidth);
+    if (releaseWidth === 111) await checkNarrowRailContent(page);
+    if (releaseWidth === 213) await checkRailIdentity(page, "Identity at a held 213px");
+    if (pause) await page.waitForTimeout(pause);
+    await drag.end();
+    try {
+      await expectWidth(settledWidth);
+    } catch (error) {
+      throw new Error(
+        `Releasing at ${releaseWidth}px should settle at ${settledWidth}px (measured ${await axisSize(page, false)}px)`,
+        { cause: error },
+      );
+    }
+  }
+
+  await handle.press("Home");
+  const labeledDrag = await dragTo(middle, labeled);
+  await labeledDrag.end();
+  await expectWidth(labeled);
+  await checkRailIdentity(page, "Identity at a settled 219px");
+  await handle.press("End");
+
+  let drag = await dragTo(top, 232);
+  await drag.end();
+  await expectWidth(232);
+  const click = await startPointer(page, session, await atEdge(bottom));
+  await click.end();
+  await expectWidth(232);
+
+  if (!session) {
+    const themeButton = dock(page).getByRole("button", { name: /^Color theme:/ });
+    await page.emulateMedia({ colorScheme: "dark" });
+    for (const theme of ["light", "dark"]) {
+      // The default Dark preference cycles to Light, then System (dark here).
+      await themeButton.press("Enter");
+      await page.waitForFunction(
+        (theme) => document.documentElement.dataset.theme === theme,
+        theme,
+      );
+      await handle.evaluate((node) => node.blur());
+      await page.mouse.move(4, middle);
+      const idle = await lineStyle();
+      assert.ok(idle.height >= height - 2, "The visible line spans the rail");
+      const point = await atEdge(bottom);
+      await page.mouse.move(point.x, point.y);
+      const hover = await lineStyle();
+      assert.equal(hover.cursor, "ew-resize");
+      assert.notEqual(hover.color, idle.color);
+      drag = await dragTo(bottom, 250);
+      assert.notEqual((await lineStyle()).color, idle.color);
+      await page.keyboard.press("Escape");
+      await drag.end();
+      await expectWidth(232);
+      await page.mouse.move(4, middle);
+      await handle.press("ArrowLeft");
+      const focus = await lineStyle();
+      assert.ok(focus.width > idle.width && focus.color !== idle.color);
+      await handle.press("ArrowRight");
+      await expectWidth(232);
+    }
+    if (await page.evaluate(() => matchMedia("(forced-colors: none)").matches)) {
+      await page.emulateMedia({ forcedColors: "active" });
+      await page.waitForFunction(() => matchMedia("(forced-colors: active)").matches);
+      const focused = await lineStyle();
+      assert.ok(focused.width >= 2 && focused.color !== "rgba(0, 0, 0, 0)");
+      await page.emulateMedia({ forcedColors: "none" });
+    }
+  }
+
+  if (session) {
+    drag = await dragTo(bottom, 245);
+    await drag.end(true);
+  } else {
+    await handle.evaluate((node) => {
+      node.addEventListener("pointerdown", (event) => {
+        node.dataset.testPointerId = event.pointerId;
+      }, { once: true });
+    });
+    drag = await dragTo(bottom, 245);
+    await handle.evaluate((node) => {
+      const id = Number(node.dataset.testPointerId);
+      if (!node.hasPointerCapture(id)) throw new Error("Expected pointer capture");
+      node.releasePointerCapture(id);
+    });
+    await drag.move(14);
+    await drag.end();
+  }
+  await expectWidth(232);
+
+  if (session) await jobsTabs(page).getByRole("button", { pressed: true }).focus();
+  drag = await dragTo(top, 250);
+  if (session) {
+    assert.equal(
+      await handle.evaluate((node) => node === document.activeElement),
+      false,
+      "The held touch drag can start while focus is outside the rail",
+    );
+  }
+  await page.keyboard.press("Escape");
+  await waitForSize(page, false, 232);
+  await drag.end();
+  await expectWidth(232);
+
+  await handle.press("ArrowLeft");
+  await expectWidth(231);
+  await handle.press("ArrowRight");
+  await expectWidth(232);
+  await handle.press("Home");
+  await expectWidth(small);
+  await handle.press("ArrowRight");
+  await expectWidth(labeled);
+  await handle.press("ArrowRight");
+  await expectWidth(labeled + 1);
+  await handle.press("ArrowLeft");
+  await expectWidth(labeled);
+  await handle.press("ArrowLeft");
+  await expectWidth(small);
+  await handle.press("Enter");
+  await expectWidth(large);
+  await handle.press("Space");
+  await expectWidth(small);
+  await checkCompactRailTargets(page, expandedGlyphSizes);
+  assert.ok(
+    await handle.evaluate((node) => node.matches(":focus-visible")),
+    "Keyboard operation visibly focuses the separator",
+  );
+  drag = await dragTo(middle, 232);
+  await drag.end();
+  await expectWidth(232);
+  await destinations(page).getByRole("link", { name: "History", exact: true }).click();
+  await page.waitForURL(base + "/history/");
+  await expectWidth(232);
+  assert.equal(
+    await destinations(page).locator('[aria-current="page"]').getAttribute("href"),
+    "/history/",
+  );
+
+  await page.setViewportSize({ width: 900, height });
+  await waitForExpanded(page, false);
+  assert.equal(await handle.count(), 0);
+  await page.setViewportSize({ width: 901, height });
+  await handle.waitFor();
+  assert.equal(await grip(page).count(), 0);
+  await expectWidth(232);
+  await page.reload();
+  await expectWidth(large);
 }
 
 async function checkMobileBoard(page, session, { small }) {
@@ -665,12 +1245,14 @@ async function run(engine) {
     chrome ? { channel: process.env.BROWSER_CHANNEL || "chrome" } : {},
   );
   try {
-    for (const mobile of [true, false]) {
+    for (const mode of chrome ? ["dock", "rail", "touch rail"] : ["dock", "rail"]) {
+      const mobile = mode === "dock";
+      const touch = mobile || mode === "touch rail";
       const context = await browser.newContext({
         viewport: mobile
           ? { width: 390, height: 844 }
           : { width: 1440, height: 1000 },
-        hasTouch: mobile,
+        hasTouch: touch,
         isMobile: mobile,
       });
       try {
@@ -692,11 +1274,19 @@ async function run(engine) {
             "The five primary destinations start in a slim bottom dock",
           );
           await checkEnlargedDockLabels(page);
+          await checkEnlargedDockIdentity(page);
         }
         const session =
-          mobile && chrome ? await context.newCDPSession(page) : null;
-        const sizes = await gestureJourney(page, mobile, session);
-        if (mobile) await checkMobileBoard(page, session, sizes);
+          touch && chrome ? await context.newCDPSession(page) : null;
+        if (mobile) {
+          const sizes = await dockJourney(page, session);
+          await checkMobileBoard(page, session, sizes);
+          // Keep viewport changes for the scrolled landscape case after the
+          // mouse-drag journey. WebKit's emulated mouse can drop input after them.
+          await checkDockProfile(page);
+        } else {
+          await railJourney(page, session);
+        }
         assert.deepEqual(errors, []);
       } finally {
         await context.close();
@@ -707,8 +1297,8 @@ async function run(engine) {
   }
   console.log(
     chrome
-      ? "PASS Chromium native touch drag and trusted mouse rail. Checked live movement, snaps, cancellation, click, keyboard, route stability, mobile board and modal."
-      : "PASS WebKit trusted mouse drag fallback and touch taps. Checked dock and rail snaps, click, keyboard, route stability, mobile board and modal.",
+      ? "PASS Chromium trusted mouse and native touch. Checked desktop resize, exact fine/coarse snap thresholds, cancellation, keyboard, route and viewport retention, and mobile dock and board."
+      : "PASS WebKit trusted mouse drag and touch taps. Checked desktop resize, exact fine snap thresholds, cancellation, keyboard, route and viewport retention, and mobile dock and board.",
   );
 }
 

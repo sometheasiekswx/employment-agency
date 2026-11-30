@@ -23,7 +23,7 @@ Use React components and TypeScript with Next.js App Router and a static export 
 | Documents | PDF preview, blocks/TeX/view modes, add/remove/style, preview without saving, preserved new drafts, errors, stale-base rejection, unsaved-close warning, keyboard/focus and object-URL cleanup |
 | History | All canonical versions by city/company/job/date, source/uncertain dates, integrity-checked files and external-edit adoption |
 | Hosted | Google PKCE/session refresh, errors/logout, authenticated downloads/export/delete, isolation, capability restrictions; local paths/pickers/runs/TeX/paid actions remain unavailable |
-| Shell | Real URLs/back/forward/reload, loading/error/retry, keyboard labels/focus, narrow/wide layouts, safe untrusted text, no broad fetch monkeypatch or whole-page DOM replacement |
+| Shell | Real URLs/back/forward/reload, loading/error/retry, keyboard labels/focus, narrow/wide layouts, safe untrusted text, no broad fetch monkeypatch or whole-page DOM replacement. Drag the full desktop divider to keep any labeled width from 219 to 272 px. Narrower releases snap to the closer of 219 px and the 80/88 px icon rail. Its navigation buttons have 44 px targets with 2 px between them. Keyboard resizing skips the same width gap. The compact mobile dock has a centered grabber and a Search tab. Tap or drag the full top edge to expand the dock up to the header with Profile details open. Its contents scroll within the sheet. |
 
 ## Architecture
 

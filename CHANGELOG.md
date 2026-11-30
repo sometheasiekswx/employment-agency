@@ -1,8 +1,10 @@
 # Changelog
 
-## After 0.7.0 — current main
+## 0.8.0 — 30 November 2026
 
-These source updates are newer than the tagged 0.7.0 wheel. The public demo follows verified `main` deployments; private installed builds require an explicit upgrade.
+Drag the desktop sidebar’s full edge to keep a labeled width between 219 and 272 px or snap to the compact icon rail. The minimized rail keeps the original icon sizes and puts 2 px between buttons. On mobile, tap or drag the dock’s top edge to open it below the page header with Profile details expanded. The compact dock includes a Search tab. [Navigation design](DESIGN.md#composition-and-navigation)
+
+When upgrading from 0.7.0, export the workspace and verify a restored copy before switching to the schema 7 build. [Upgrade and recovery](docs/running-locally.md#existing-environments-and-upgrades)
 
 - Find new jobs and Import URL use String’s free access for public pages. Firecrawl can read up to two pages per search after String confirms quota exhaustion. Official job feeds, PDFs and logos keep their dedicated readers. [Discovery settings](docs/running-locally.md#find-new-jobs)
 - Copy agent instructions with the actual workspace connection and a bundled, fingerprinted workflow guide. Research completion now requires task-scoped source receipts and valid company logos or documented retrieval attempts, while retaining partial and blocked coverage as explicit gaps.

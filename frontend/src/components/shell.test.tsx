@@ -86,23 +86,97 @@ it("labels the legacy root as Opportunities while its redirect is loading", () =
   );
 });
 
-it("reveals the dock's full labels and context and returns focus when dismissed", () => {
+it("resizes the desktop separator with the keyboard and retains width across routes", () => {
+  const { rerender } = render(shell());
+  const separator = screen.getByRole("separator", {
+    name: "Workspace navigation",
+  });
+  expect(separator).toHaveAttribute("aria-orientation", "vertical");
+  expect(separator).toHaveAttribute("aria-valuemin", "80");
+  expect(separator).toHaveAttribute("aria-valuemax", "272");
+  expect(separator).toHaveAttribute("aria-valuenow", "272");
+  expect(separator).toHaveAttribute(
+    "aria-controls",
+    "workspace-navigation-content",
+  );
+
+  fireEvent.keyDown(separator, { key: "ArrowLeft" });
+  expect(separator).toHaveAttribute("aria-valuenow", "271");
+  fireEvent.click(separator);
+  fixture.pathname = "/career/";
+  rerender(shell());
+  expect(separator).toHaveAttribute("aria-valuenow", "271");
+
+  fireEvent.keyDown(separator, { key: "Home" });
+  expect(separator).toHaveAttribute("aria-valuenow", "80");
+  fireEvent.keyDown(separator, { key: "ArrowRight" });
+  expect(separator).toHaveAttribute("aria-valuenow", "219");
+  fireEvent.keyDown(separator, { key: "ArrowRight" });
+  expect(separator).toHaveAttribute("aria-valuenow", "220");
+  fireEvent.keyDown(separator, { key: "ArrowLeft" });
+  expect(separator).toHaveAttribute("aria-valuenow", "219");
+  fireEvent.keyDown(separator, { key: "ArrowLeft" });
+  expect(separator).toHaveAttribute("aria-valuenow", "80");
+  fireEvent.keyDown(separator, { key: "End" });
+  expect(separator).toHaveAttribute("aria-valuenow", "272");
+  fireEvent.keyDown(separator, { key: " " });
+  expect(separator).toHaveAttribute("aria-valuenow", "80");
+  fireEvent.keyDown(separator, { key: "Enter" });
+  expect(separator).toHaveAttribute("aria-valuenow", "272");
+});
+
+it("cancels a held desktop touch resize when focus is outside the navigation", () => {
+  render(shell());
+  const separator = screen.getByRole("separator", {
+    name: "Workspace navigation",
+  });
+  const rail = screen.getByRole("complementary", {
+    name: "Workspace navigation",
+  });
+  const start = {
+    clientX: 200,
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "touch",
+  };
+  fireEvent.keyDown(separator, { key: "ArrowLeft" });
+  fireEvent.pointerDown(separator, start);
+  fireEvent.pointerMove(separator, { ...start, clientX: 100 });
+  expect(document.body).toHaveFocus();
+  expect(rail).toHaveAttribute("data-dragging");
+  expect(separator).toHaveAttribute("aria-valuenow", "80");
+
+  expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false);
+  expect(rail).not.toHaveAttribute("data-dragging");
+  expect(separator).toHaveAttribute("aria-valuenow", "271");
+  expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true);
+});
+
+function renderMobileDock() {
   vi.stubGlobal("matchMedia", (media: string) => ({
     matches: media === "(max-width: 900px)",
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
   render(shell());
-  const dock = screen.getByRole("complementary", {
+  return screen.getByRole("complementary", {
     name: "Workspace navigation",
   });
+}
+
+it("reveals the dock's full labels and context and returns focus when dismissed", () => {
+  const dock = renderMobileDock();
   const handle = within(dock).getByRole("button", {
     name: "Expand workspace navigation",
   });
+  const searchLink = within(dock).getByRole("link", {
+    name: "Search preferences",
+  });
+  const summary = within(dock).getByText("Profile details");
+  const profileDetails = summary.closest("details");
   expect(handle).toHaveAttribute("aria-expanded", "false");
-  expect(
-    within(dock).getByRole("link", { name: "Prefs, Search preferences" }),
-  ).toBeInTheDocument();
+  expect(within(searchLink).getByText("Search")).toBeInTheDocument();
+  expect(searchLink.getAttribute("href")).toMatch(/^\/search\/?$/);
   expect(dock.querySelector(".rail-context")).toHaveAttribute("inert");
 
   fireEvent.keyDown(handle, { key: "ArrowUp" });
@@ -112,12 +186,45 @@ it("reveals the dock's full labels and context and returns focus when dismissed"
     within(dock).getByRole("link", { name: "Search preferences" }),
   ).toBeInTheDocument();
   expect(dock.querySelector(".rail-context")).not.toHaveAttribute("inert");
+  expect(profileDetails).toHaveAttribute("open");
 
-  fireEvent.keyDown(within(dock).getByText("Profile details"), {
-    key: "Escape",
-  });
+  fireEvent.click(summary);
+  expect(profileDetails).not.toHaveAttribute("open");
+  fireEvent.keyDown(summary, { key: "Escape" });
   expect(handle).toHaveAttribute("aria-expanded", "false");
   expect(handle).toHaveFocus();
+  fireEvent.click(handle);
+  expect(profileDetails).toHaveAttribute("open");
+});
+
+it("toggles once per edge tap even when the browser omits the click", () => {
+  const dock = renderMobileDock();
+  const handle = within(dock).getByRole("button", {
+    name: "Expand workspace navigation",
+  });
+  const pointer = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "touch",
+    button: 0,
+    clientX: 388,
+    clientY: 57,
+  };
+  fireEvent.pointerDown(handle, pointer);
+  fireEvent.pointerUp(handle, pointer);
+  expect(handle).toHaveAttribute("aria-expanded", "true");
+  fireEvent.click(handle, { detail: 1 });
+  expect(handle).toHaveAttribute("aria-expanded", "true");
+
+  fireEvent.pointerDown(handle, pointer);
+  fireEvent.pointerUp(handle, pointer);
+  expect(handle).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(handle, { detail: 0 });
+  expect(handle).toHaveAttribute("aria-expanded", "true");
+
+  fireEvent.pointerDown(handle, pointer);
+  fireEvent.pointerCancel(handle, pointer);
+  expect(handle).toHaveAttribute("aria-expanded", "true");
 });
 
 it("searches Opportunities and respects unsaved changes before navigating", () => {
