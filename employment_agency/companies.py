@@ -2,6 +2,7 @@
 
 from calendar import monthrange
 from datetime import date, datetime, time, timezone
+from functools import lru_cache
 
 from . import matching
 from urllib.parse import urlsplit
@@ -15,6 +16,15 @@ DEFAULT_COOLDOWN_MONTHS = 3
 ROUND_CAPACITY = 2
 UNNAMED_EMPLOYERS = frozenset({'unknown', 'confidential', 'undisclosed', 'n/a', 'not specified',
                                'company', 'hiring company', 'confidential company'})
+# Parameters that record how a visitor arrived. Anything else can select the vacancy.
+TRACKING_PARAMETERS = frozenset({
+    'gclid', 'gclsrc', 'dclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'yclid', 'twclid', 'ttclid',
+    'igshid', 'mc_cid', 'mc_eid', '_hsenc', '_hsmi', '_ga', '_gl', 'gh_src', 'lever-source', 'trk', 'trackingid',
+})
+EQUIVALENT_SUBMITTED = ('equivalent_listing_submitted',
+                        'An equivalent listing for this vacancy is already recorded as submitted')
+EQUIVALENT_IN_PROGRESS = ('equivalent_listing_in_progress',
+                          'An active or uncertain attempt already holds an equivalent listing for this vacancy')
 
 
 class CompanyBlocked(ValueError):
@@ -38,6 +48,37 @@ def by_id(records, value):
 
 def employer_link(state, job_id):
     return by_id(state.get('employer_links', []), job_id)
+
+
+@lru_cache(maxsize=4096)
+def posting_address(url):
+    try:
+        parts = urlsplit(url.strip())
+        host, port = (parts.hostname or '').rstrip('.'), parts.port
+    except ValueError:
+        return None
+    scheme = parts.scheme.lower()
+    if scheme not in ('http', 'https') or not host:
+        return None
+    if host.startswith('www.') and '.' in host[4:]:
+        host = host[4:]
+    if port and port != (443 if scheme == 'https' else 80):
+        host += f':{port}'
+    query = '&'.join(
+        part for part in parts.query.split('&')
+        if part and not ((name := part.split('=', 1)[0].lower()).startswith('utm_') or name in TRACKING_PARAMETERS)
+    )
+    return host, parts.path.rstrip('/'), query, parts.fragment
+
+
+def listing_address(url):
+    """Identify a posting address, ignoring only how the same page can be written.
+
+    The scheme, a leading ``www.``, the default port, trailing slashes and tracking
+    parameters are dropped. The path, other parameters and the fragment can each
+    select a vacancy, so they must match exactly.
+    """
+    return posting_address(url) if isinstance(url, str) and url.strip() else None
 
 
 def source_employer(state, source_id):
@@ -309,6 +350,9 @@ class ApplicationSlots:
     def __init__(self, state, queue=None):
         from .application_queue import project
 
+        # Callers may drop sections from their own copy before asking for a blocker.
+        self.state = dict(state)
+        self.postings = None
         self.links = {row['id']: row for row in state.get('employer_links', [])}
         self.employers = {row['id']: row for row in state.get('employers', [])}
         self.jobs = {row['id']: row for row in state['jobs']}
@@ -333,12 +377,72 @@ class ApplicationSlots:
     def status(self, employer_id):
         return self.statuses.get(employer_id) or allowance(None)
 
+    def vacancy(self, job_id):
+        link = self.links.get(job_id)
+        return (link['employer_id'], link['vacancy_id']) if link else None
+
+    def posting_index(self):
+        """Group listings joined by a verified vacancy or the same posting address.
+
+        Built on first use: most callers only need the pending queue.
+        """
+        if self.postings is None:
+            parents = {job_id: job_id for job_id in self.jobs}
+
+            def root(job_id):
+                while job_id != parents[job_id]:
+                    parents[job_id] = parents[parents[job_id]]
+                    job_id = parents[job_id]
+                return job_id
+
+            first = {}
+            for job_id, job in self.jobs.items():
+                keys = [('vacancy', self.vacancy(job_id)), ('address', listing_address(job.get('url')))]
+                for key in keys:
+                    if key[1]:
+                        parents[root(first.setdefault(key, job_id))] = root(job_id)
+            groups = {}
+            for job_id in self.jobs:
+                groups.setdefault(root(job_id), []).append(job_id)
+            held = {}
+            for attempt in self.state.get('submission_attempts', []):
+                if attempt['status'] in HELD:
+                    held.setdefault(attempt['binding']['job_id'], set()).add(attempt['id'])
+            self.postings = {
+                'groups': {job_id: group for group in groups.values() if len(group) > 1 for job_id in group},
+                'submitted': set(submission_dates(self.state)), 'held': held,
+            }
+        return self.postings
+
+    def equivalents(self, job_id):
+        """Other listings for this posting, by how the match was established.
+
+        ``vacancy`` is a verified link to the same vacancy. ``url`` is the same posting
+        address, on this listing or on one of its verified equivalents.
+        """
+        vacancy = self.vacancy(job_id)
+        return {other: 'vacancy' if vacancy and self.vacancy(other) == vacancy else 'url'
+                for other in self.posting_index()['groups'].get(job_id, ()) if other != job_id}
+
+    def equivalent_blocker(self, job_id, attempt_id=None, *, for_pending=False):
+        """An earlier application found through the posting address rather than a vacancy link."""
+        index = self.posting_index()
+        matched = [other for other, basis in self.equivalents(job_id).items() if basis == 'url']
+        if any(other in index['submitted'] for other in matched):
+            return EQUIVALENT_SUBMITTED
+        if not for_pending and any(index['held'].get(other, set()) - {attempt_id} for other in matched):
+            return EQUIVALENT_IN_PROGRESS
+        return None
+
     def blocker(self, job_id, attempt_id=None, *, for_pending=False):
         stage, _ = self.queue.get(job_id, (None, False))
         if stage == 'removed':
             return 'role_removed', 'Restore this role before applying'
         if stage == 'submitted':
             return 'already_submitted', 'This vacancy is already recorded as submitted'
+        # The listings need no employer link: an unconfirmed earlier listing still shows the application.
+        if earlier := self.equivalent_blocker(job_id, attempt_id, for_pending=for_pending):
+            return earlier
         link = self.links.get(job_id)
         employer = self.employers.get(link['employer_id']) if link else None
         if not employer:
