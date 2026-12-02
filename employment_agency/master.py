@@ -5,9 +5,29 @@ import re
 import shutil
 import subprocess
 import tempfile
-from . import documents, imports
+from . import documents, imports, matching
 from .store import digest, encode, atomic, now, uid
 from .workspaces import inside, settings, city_for
+
+SKILLS_PLACEHOLDER = '[add relevant skills]'
+# Wording that offers a choice or examples does not say which names are held.
+_ALTERNATIVES = re.compile(
+    r'\b(?:or|either|any|one of|at least|such as|e\.g|for example|for instance|including|includes?|similar'
+    r'|equivalent|comparable|related|others?|another|etc)\b|(?<![\w-])like\b', re.I)
+# Listing phrasing in front of a name: "Experience with Kubernetes".
+_LISTING_PREFIX = re.compile(
+    r'(?:hands[- ]on )?(?:experience|knowledge|understanding|proficiency|familiarity|expertise|skills?)'
+    r' (?:working with|with|in|of|using) ', re.I)
+_NAME = re.compile(r'(?=.*[^\W\d_])[\w+#./&-]+(?: [\w+#./&-]+){0,3}')
+_FUNCTION_WORDS = frozenset(
+    'a an the of in on at to for with within without across from by into through over under between about as per '
+    'via using is are be been being was were has have having do does can could will would should must may might '
+    'that which who this these those it its their our your you we they them us my i not no all both each every '
+    'more most than some many multiple various several when where while how what why if then also and or but'.split())
+_REQUIREMENT_WORDS = frozenset(
+    'experience experienced experiences skill skills knowledge understanding ability abilities able familiarity '
+    'familiar proficiency proficient expertise strong solid good excellent proven demonstrated minimum years year '
+    'required preferred desirable essential'.split())
 
 def plain(s):
     s = re.sub(r'\\href\{(?:\\.|[^\\{}])*\}\{((?:\\.|[^\\{}])*)\}', r'\1', s)
@@ -137,6 +157,116 @@ def compile_tex(tex, limit=2):
         return pdf, text
 
 
+def _is_skill_name(item):
+    if not _NAME.fullmatch(item):
+        return False
+    words = item.split()
+    # An all-caps token (IT, SOLID) is an acronym, not the ordinary word.
+    ordinary = ['' if len(w) > 1 and w.isupper() else w.casefold() for w in words]
+    if any(w in _REQUIREMENT_WORDS for w in ordinary):
+        return False
+    # Slash-joined names are a choice unless every part is short: CI/CD, TCP/IP, C/C++.
+    if any(not part or len(part) > 3 for w in words if '/' in w for part in w.split('/')):
+        return False
+    function = [w in _FUNCTION_WORDS for w in ordinary]
+    if not any(function):
+        return True
+    # "Ruby on Rails", "Infrastructure as Code": only inside a capitalised name.
+    return not (function[0] or function[-1]) and all(
+        f or w[0].isupper() or w[0].isdigit() for f, w in zip(function, words))
+
+
+def skill_names(text):
+    """Names a skill fact states outright; none for prose or a choice of alternatives."""
+    text = ' '.join(text.split()).rstrip('.!?')
+    if _ALTERNATIVES.search(text):
+        return []
+    label, colon, rest = text.partition(':')
+    if colon:
+        # "Technical: Python, SQL" carries a label; a longer lead-in is a sentence.
+        if len(label.split()) > 3:
+            return []
+        text = rest.strip()
+    prefix = _LISTING_PREFIX.match(text)
+    if prefix:
+        text = text[prefix.end():]
+    names = [n for n in re.split(r'\s*[,;]\s*(?:(?:and|&)\s+)?|\s+(?:and|&)\s+', text, flags=re.I) if n]
+    # One piece of prose makes the whole fact a sentence, so none of its pieces count.
+    return names if names and all(map(_is_skill_name, names)) else []
+
+
+def _mentions(text, name):
+    """Whole-term search: "Go" is not in "good", "Java" not in "JavaScript", "C" not in "C++"."""
+    short = len(name) <= 2
+    # A short name is not read out of a compound either: "C-level", "Go-to-market".
+    joiner = '[.&-]' if short else '[.&]'
+    words = r'\s+'.join(map(re.escape, name.split()))
+    pattern = r'(?<!\w)(?<!\w%s)%s(?![\w+#])(?!%s\w)' % (joiner, words, joiner)
+    for found in re.finditer(pattern, text, re.I):
+        found = ' '.join(found[0].split())
+        # An acronym keeps its capitals (SOLID, not "solid"); a short name needs one (Go, not "go").
+        if (found == name) if name.isupper() else not (short and found.islower()):
+            return True
+    return False
+
+
+def _skill_key(name):
+    return re.sub(r'[^\w+#]', '', name).casefold()
+
+
+def _listed(text):
+    """Comparison keys for the names a skills line already shows."""
+    return {_skill_key(part) for part in re.split(r'[:,;|•·()]|\s(?:and|&)\s', text, flags=re.I)} - {''}
+
+
+def relevant_skills(tex, job, facts):
+    """Skill names for the master's placeholder: confirmed, named by the vacancy, not yet listed.
+
+    A wrongly listed skill misstates the candidate; a missing one can be added in the
+    editor. So a fact adds names only when it is a plain list of names, and wording
+    taken from a vacancy counts only when the whole of it is one name.
+    """
+    requirements = [r for r in job.get('requirements') or [] if isinstance(r, str)]
+    vacancy = ' ; '.join([job.get('description') or '', *requirements])
+    requirement_keys = {matching.skill_key(r) for r in requirements}
+    usable = [(f, f['source'] if isinstance(f.get('source'), dict) else {}) for f in facts
+              if f.get('category') in ('skill', 'skills') and f.get('confirmed')
+              and not f.get('retired') and not f.get('conflict')]
+    # Already on the resume: the placeholder's own line and the skills lines imported from the master.
+    listed = set()
+    for line in tex.splitlines():
+        if SKILLS_PLACEHOLDER in line:
+            listed |= _listed(re.sub(r'\\\\|\\[A-Za-z]+\*?|[{}]', ' ', plain(line.replace(SKILLS_PLACEHOLDER, ' '))))
+    for fact, source in usable:
+        if source.get('master'):
+            listed |= _listed(fact['text'])
+    skills = []
+    for fact, source in usable:
+        if source.get('master'):
+            continue
+        names = skill_names(fact['text'])
+        # A requirement saved by "I have this skill", or repeated word for word, is the
+        # vacancy's sentence: the vacancy cannot vouch for its separate parts.
+        from_vacancy = (source.get('name') == matching.USER_CONFIRMED_SKILL_SOURCE
+                        or matching.skill_key(fact['text']) in requirement_keys)
+        if from_vacancy and len(names) > 1:
+            continue
+        for name in names:
+            key = _skill_key(name)
+            if key and key not in listed and _mentions(vacancy, name):
+                listed.add(key)
+                skills.append(name)
+    return skills
+
+
+def fill_skills(tex, skills):
+    if skills:
+        return tex.replace(SKILLS_PLACEHOLDER, documents.tex_escape(', '.join(skills)))
+    # Nothing to add: the placeholder takes its list comma with it.
+    placeholder = re.escape(SKILLS_PLACEHOLDER)
+    return re.sub(r',\s*%s|%s(?:[ \t]*,[ \t]*)?' % (placeholder, placeholder), '', tex)
+
+
 def render(root, directory, job, facts, available_facts=None):
     config = settings(root)
     master = inside(root, config['master'])
@@ -152,16 +282,7 @@ def render(root, directory, job, facts, available_facts=None):
         return '\\begin{itemize}\n' + ''.join('\\item '+t.strip()+'\n' for t in items) + '\\end{itemize}'
     tex = re.sub(r'\\begin\{itemize\}(.*?)\\end\{itemize\}', order, tex, flags=re.S)
     # Skills come from confirmed workspace facts, never a global personal list.
-    skills = []
-    requirements = (job.get('description', '') + ' ' + ' '.join(job.get('requirements', []))).casefold()
-    for fact in available_facts or facts:
-        if fact.get('category') not in ('skill', 'skills') or not fact.get('confirmed') or fact.get('retired') or fact.get('conflict'):
-            continue
-        for value in re.split(r',\s*|\s+and\s+', fact['text'].split(':', 1)[-1]):
-            value = value.strip(' .')
-            if value and value.casefold() in requirements and value not in skills:
-                skills.append(value)
-    tex = tex.replace('[add relevant skills]', documents.tex_escape(', '.join(skills)))
+    tex = fill_skills(tex, relevant_skills(tex, job, available_facts or facts))
     pdf, text = compile_tex(tex, config['resume_pages'])
     p = Path(directory)
     (p / 'resume.pdf').write_bytes(pdf)
@@ -206,7 +327,7 @@ def candidates(path, data):
             continue
         if not line or line.startswith((r'\begin', r'\end', r'\vspace', '%')):
             continue
-        line = line.replace('[add relevant skills]', '').strip()
+        line = line.replace(SKILLS_PLACEHOLDER, '').strip()
         try:
             cleaned = imports.extract('line.tex', line.encode()).strip().strip(', ')
         except ValueError:

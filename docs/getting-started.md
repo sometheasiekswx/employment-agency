@@ -16,6 +16,8 @@ To add supporting experience without replacing the master, uncheck **Use this fi
 
 The standard templates generate PDF and editable Word documents without LaTeX. The optional **trusted LaTeX master layout** in Settings requires a compiler and a compatible local template; leave it off for ordinary PDF or Word imports.
 
+A master layout can end its technical skills line with `[add relevant skills]`. Each new draft replaces it with confirmed skills that the vacancy names as whole terms and the master does not already list. A skill fact counts when it is a plain list of names, such as `Kubernetes, Terraform`. A sentence adds nothing, and neither does wording that offers alternatives, such as `Go or Rust`, `one of` or `such as`. A requirement saved with **I have this skill** counts only when it is a single name, such as `Experience with Kubernetes`. Add any other skill as its own fact, or type it in the document editor.
+
 If you edit the master file later, return to **Review master changes**. Reconciliation preserves supplementary facts and previous application versions. It does not silently regenerate your applications.
 
 ## 3. Choose roles and locations
