@@ -255,8 +255,10 @@ def role_context(service, state, job, application_id=None, profile_id=None, *, q
     assessment = matching.match(job, profile or {}, state['facts'])
     relevant = set(assessment['fact_ids']) | set((application or {}).get('fact_ids', []))
     verified = destinations(state, job)
+    equivalent = slots.equivalents(job['id'])
     attempts = [attempt for attempt in state.get('submission_attempts', [])
-                if attempt['binding']['job_id'] == job['id'] or (link and attempt['binding'].get('vacancy_id') == link['vacancy_id'])]
+                if attempt['binding']['job_id'] == job['id'] or attempt['binding']['job_id'] in equivalent
+                or (link and attempt['binding'].get('vacancy_id') == link['vacancy_id'])]
     blockers = []
     for result in (role_blocker(state, job, stage=stage), slots.blocker(job['id'])):
         if result and all(code != result[0] for code, _ in blockers):
@@ -280,12 +282,10 @@ def role_context(service, state, job, application_id=None, profile_id=None, *, q
             blockers.append(('preparation_blocked', 'Resolve matching constraints before preparing'))
         if master.status(service.w)['changed']:
             blockers.append(('master_changed', 'Review the changed master before preparing this application'))
-    other_listings = []
-    if link:
-        equivalent = {row['id'] for row in state.get('employer_links', [])
-                      if row['vacancy_id'] == link['vacancy_id'] and row['id'] != job['id']}
-        other_listings = [{'id': item['id'], 'title': item['title'], 'url': item.get('url')}
-                          for item in state['jobs'] if item['id'] in equivalent]
+    submitted = slots.posting_index()['submitted']
+    other_listings = [{'id': item['id'], 'title': item['title'], 'url': item.get('url'),
+                       'basis': equivalent[item['id']], 'submitted': item['id'] in submitted}
+                      for item in state['jobs'] if item['id'] in equivalent]
     return {
         'job': job, 'application': application, 'documents': documents,
         'employer': public_employer(employer),

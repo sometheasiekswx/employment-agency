@@ -309,7 +309,8 @@ class AgentExecution:
                 role = context.role_context(self.service, state, job, versions.get(job['id']), profile_id, slots=slots)
                 self.check_start(role, ready['channels'])
                 link = role['employer_link']
-                if any(run['authority']['vacancy_id'] == link['vacancy_id'] and
+                equivalent = slots.equivalents(job['id'])
+                if any((run['authority']['vacancy_id'] == link['vacancy_id'] or run.get('job_id') in equivalent) and
                        self.summary(state, run)['status'] in RUNNING | RESUMABLE | {'uncertain', 'record_pending'}
                        and self.same_origin(run) and self.has_permit(run)
                        for run in state.get('agent_runs', [])):
