@@ -5,7 +5,7 @@ from datetime import date, datetime, time, timezone
 from functools import lru_cache
 
 from . import matching
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from .store import digest, encode, now, uid
 
@@ -66,7 +66,7 @@ def posting_address(url):
         host += f':{port}'
     query = '&'.join(
         part for part in parts.query.split('&')
-        if part and not ((name := part.split('=', 1)[0].lower()).startswith('utm_') or name in TRACKING_PARAMETERS)
+        if part and not ((name := unquote(part.split('=', 1)[0]).lower()).startswith('utm_') or name in TRACKING_PARAMETERS)
     )
     return host, parts.path.rstrip('/'), query, parts.fragment
 
@@ -488,6 +488,15 @@ class ApplicationSlots:
                 else:
                     continue
                 problems.update(dict.fromkeys(listing_ids, blocker))
+        # Listings for one posting address are one application, whatever vacancy each is mapped to.
+        postings = {}
+        for job_id in job_ids:
+            if job_id not in problems and (group := self.posting_index()['groups'].get(job_id)):
+                postings.setdefault(group[0], []).append(job_id)
+        for listing_ids in postings.values():
+            if len(listing_ids) > 1:
+                problems.update(dict.fromkeys(
+                    listing_ids, ('duplicate_vacancy', 'Choose one listing for this vacancy before starting')))
         return problems
 
     def check_pending(self, job_id):
@@ -593,7 +602,8 @@ def posting_keys(job):
         if job.get(field):
             keys.add((field, job.get('source'), job[field]))
     if job.get('url'):
-        keys.add(('url', job['url']))
+        # The same posting address however it is written, as the application blockers compare it.
+        keys.add(('url', listing_address(job['url']) or job['url']))
     return keys
 
 

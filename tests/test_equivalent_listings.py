@@ -39,7 +39,8 @@ class EquivalentListings(TestCase):
     def test_address_ignores_only_how_the_same_page_is_written(self):
         address = companies.listing_address
         same = (LATER, 'http://' + BOARD + 'FX10ZZ01/', 'https://CAREERS.example.test:443/fictional-board/job/FX10ZZ01',
-                EARLIER + '?utm_source=fictional-feed&gclid=1', ' ' + EARLIER + '/?UTM_Medium=email ')
+                EARLIER + '?utm_source=fictional-feed&gclid=1', ' ' + EARLIER + '/?UTM_Medium=email ',
+                LATER + '?utm%5Fsource=fictional-feed')
         for url in same:
             with self.subTest(same=url):
                 self.assertEqual(address(url), address(EARLIER))
@@ -99,6 +100,20 @@ class EquivalentListings(TestCase):
         self.assertIsNone(handoff['text'])
         code, message = companies.EQUIVALENT_SUBMITTED
         self.assertEqual(handoff['blockers'], [{'job_id': later['id'], 'code': code, 'message': message}])
+
+    def test_both_addresses_of_one_posting_cannot_be_handed_off_together(self):
+        earlier = self.listing(EARLIER)
+        employer = self.map(earlier)['employer_id']
+        later = self.listing(LATER)
+        self.map(later, employer_id=employer)
+        for job in (earlier, later):
+            self.s.action('save-job', {'id': job['id'], 'saved': True})
+        handoff = self.s.action('application-handoff', {'all_pending': True})
+        self.assertIsNone(handoff['text'])
+        self.assertEqual({row['job_id']: row['code'] for row in handoff['blockers']},
+                         dict.fromkeys((earlier['id'], later['id']), 'duplicate_vacancy'))
+        self.s.action('save-job', {'id': earlier['id'], 'saved': False})
+        self.assertIsNotNone(self.s.action('application-handoff', {'all_pending': True})['text'])
 
     def test_owner_confirmation_counts_the_earlier_submission_in_the_company_allowance(self):
         earlier = self.listing(EARLIER)
@@ -192,3 +207,16 @@ class EquivalentListings(TestCase):
         self.assertEqual(self.context(later, version)['blockers'], [])
         self.report(self.start(version))
         self.assertEqual(self.refused(self.start, self.draft(earlier)), companies.EQUIVALENT_SUBMITTED)
+
+    def test_research_does_not_suggest_another_address_for_a_submitted_posting(self):
+        earlier = self.listing(EARLIER)
+        self.map(earlier)
+        self.submit(earlier)
+        later = self.listing(LATER)
+        other = self.listing('https://' + BOARD + 'FX20ZZ02', title='Fictional Platform Engineer')
+        self.assertEqual(companies.posting_keys({'url': LATER}),
+                         companies.posting_keys({'url': EARLIER + '/?utm_source=fictional-feed'}))
+        params = {'profile_id': self.profile['id'], 'job_ids': [later['id'], other['id']]}
+        suggested = {row['job']['id'] for group in self.s.action('company-research', params)['companies']
+                     for row in group['roles']}
+        self.assertEqual(suggested, {other['id']})
