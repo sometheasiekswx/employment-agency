@@ -54,6 +54,49 @@ class MasterSkills(unittest.TestCase):
                       'Networking and Node.js (NodeJS) matter.')
         self.assertEqual(self.added(job, facts), ['JavaScript', 'networking', 'Kubernetes', 'Terraform', 'NodeJS'])
 
+    def test_the_placeholder_section_counts_whatever_its_heading_and_separators(self):
+        tex = '\n'.join([
+            r'\documentclass{article}', r'\begin{document}', r'\section{Profile}', 'A fictional platform engineer.',
+            r'\section{Technologies}', r'\textbf{Languages:} Python \textbullet{} Go $\cdot$ SQL\\',
+            r'% Kubernetes, once listed here', r'\textbf{Tools:} Docker, [add relevant skills]\\',
+            r'\section{Experience}', 'Built fictional services with Terraform.',
+            r'\section*{Platforms}', r'\textbf{Cloud:} AWS, [add relevant skills]\\', r'\end{document}', ''])
+        # Imported from the master as experience, so no skill fact holds these lines.
+        facts = [skill('Go'), skill('SQL'), skill('Kubernetes'), skill('Terraform'), skill('AWS')]
+        job = vacancy('Services in Go and SQL with Kubernetes on Docker and AWS, provisioned with Terraform.')
+        self.assertEqual(self.added(job, facts, tex), ['Kubernetes', 'Terraform'])
+
+    def test_ordinary_words_are_not_short_names_or_acronyms(self):
+        facts = [skill('Go'), skill('C'), skill('SOLID'), skill('IT')]
+        ordinary = vacancy('Go above and beyond for clients.\n- Go the extra mile. Solid understanding of testing. '
+                           'It matters. Applicants at Level C, Series C funding.')
+        self.assertEqual(self.added(ordinary, facts), [])
+        named = vacancy('Services in Go and C, following SOLID. IT support for C users.')
+        self.assertEqual(self.added(named, facts), ['Go', 'C', 'SOLID', 'IT'])
+
+    def test_capitalised_facts_match_the_usual_spelling(self):
+        facts = [skill('JAVA'), skill('GO'), skill('RUST'), skill('SOLID')]
+        self.assertEqual(self.added(vacancy('Services in Java, Go and Rust. Solid testing.'), facts),
+                         ['JAVA', 'GO', 'RUST'])
+
+    def test_only_the_first_placeholder_is_filled(self):
+        tex = r'Languages: Python, [add relevant skills]\\' + '\n' + r'Tools: Docker, [add relevant skills]\\'
+        self.assertEqual(master.fill_skills(tex, ['Go', 'C#']),
+                         r'Languages: Python, Go, C\#\\' + '\n' + r'Tools: Docker\\')
+
+    def test_an_empty_fill_leaves_no_dangling_separator(self):
+        lines = {
+            'Python, Docker and [add relevant skills]': 'Python, Docker',
+            'Python, Docker, and [add relevant skills]': 'Python, Docker',
+            r'Python \& [add relevant skills]': 'Python',
+            '[add relevant skills], Python': 'Python',
+            '[add relevant skills] and Python': 'Python',
+            'Python, [add relevant skills], Docker': 'Python, Docker',
+        }
+        for line, expected in lines.items():
+            with self.subTest(line=line):
+                self.assertEqual(master.fill_skills(line + r'\\', []), expected + r'\\')
+
     def test_skills_the_master_already_lists_are_not_repeated(self):
         tex = MASTER.replace(TECHNICAL, TECHNICAL + '\n' + r'\textbf{Delivery:} Agile delivery, Mentoring\\')
         imported = {'name': 'master/main.tex', 'master': 'master/main.tex', 'sha256': 'fictional'}

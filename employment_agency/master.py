@@ -28,6 +28,15 @@ _REQUIREMENT_WORDS = frozenset(
     'experience experienced experiences skill skills knowledge understanding ability abilities able familiarity '
     'familiar proficiency proficient expertise strong solid good excellent proven demonstrated minimum years year '
     'required preferred desirable essential'.split())
+# A single letter after one of these is a grade or a stage, not a language: "Level C", "Series C".
+_GRADE_WORDS = frozenset(
+    'level grade band tier class category type plan option part phase stage step series section vitamin'.split())
+_SECTION_BREAK = re.compile(r'\\section\*?\{|\\end\{document\}')
+# An unused placeholder takes its list separator with it: the one before it ("Docker, and"),
+# or else the one after it.
+_UNUSED_PLACEHOLDER = re.compile(
+    r',\s*(?:(?:and|\\&)\s+)?{p}|\s+(?:and|\\&)\s+{p}|{p}(?:[ \t]*,[ \t]*|[ \t]+(?:and|\\&)[ \t]+)?'.replace(
+        '{p}', re.escape(SKILLS_PLACEHOLDER)))
 
 def plain(s):
     s = re.sub(r'\\href\{(?:\\.|[^\\{}])*\}\{((?:\\.|[^\\{}])*)\}', r'\1', s)
@@ -195,18 +204,36 @@ def skill_names(text):
     return names if names and all(map(_is_skill_name, names)) else []
 
 
-def _mentions(text, name):
-    """Whole-term search: "Go" is not in "good", "Java" not in "JavaScript", "C" not in "C++"."""
+def _starts_sentence(text, index):
+    before = text[:index].rstrip(' \t-*•·–—')
+    return not before or before[-1] in '.!?\n'
+
+
+def _after_grade_word(text, index):
+    word = re.search(r'(\w+)[ \t]+$', text[max(0, index - 40):index])
+    return bool(word) and word[1].casefold() in _GRADE_WORDS
+
+
+def _mentions(text, name, prose=True):
+    """Whole-term search: "Go" is not in "good", "Java" not in "JavaScript", "C" not in "C++".
+
+    In prose, a short name or an acronym is not read out of the ordinary word: "go" or
+    "solid", "Go above and beyond" or "Solid understanding" at the start of a sentence, or
+    the letter in "Level C". A skills line is a list, so there any whole term counts.
+    """
     short = len(name) <= 2
     # A short name is not read out of a compound either: "C-level", "Go-to-market".
     joiner = '[.&-]' if short else '[.&]'
     words = r'\s+'.join(map(re.escape, name.split()))
     pattern = r'(?<!\w)(?<!\w%s)%s(?![\w+#])(?!%s\w)' % (joiner, words, joiner)
     for found in re.finditer(pattern, text, re.I):
-        found = ' '.join(found[0].split())
-        # An acronym keeps its capitals (SOLID, not "solid"); a short name needs one (Go, not "go").
-        if (found == name) if name.isupper() else not (short and found.islower()):
-            return True
+        term = ' '.join(found[0].split())
+        if prose and (short or name.isupper()) and (
+                term.islower()
+                or (not term.isupper() and _starts_sentence(text, found.start()))
+                or (len(name) == 1 and _after_grade_word(text, found.start()))):
+            continue
+        return True
     return False
 
 
@@ -217,6 +244,17 @@ def _skill_key(name):
 def _listed(text):
     """Comparison keys for the names a skills line already shows."""
     return {_skill_key(part) for part in re.split(r'[:,;|•·()]|\s(?:and|&)\s', text, flags=re.I)} - {''}
+
+
+def _shown(tex):
+    """Plain text of each master section that holds the placeholder, heading to next heading."""
+    begin = max(tex.find(r'\begin{document}'), 0)
+    bounds = [begin, *(m.start() for m in _SECTION_BREAK.finditer(tex, begin)), len(tex)]
+    parts = [part for part in (tex[a:b] for a, b in zip(bounds, bounds[1:])) if SKILLS_PLACEHOLDER in part]
+    # The placeholder's own line as well, in case it sits outside the document body.
+    parts += [line for line in tex.splitlines() if SKILLS_PLACEHOLDER in line]
+    parts = [re.sub(r'(?<!\\)%.*', '', part).replace(SKILLS_PLACEHOLDER, ' ') for part in parts]
+    return [re.sub(r'\\\\|\\[A-Za-z]+\*?|[{}]', ' ', plain(part)) for part in parts]
 
 
 def relevant_skills(tex, job, facts):
@@ -232,14 +270,12 @@ def relevant_skills(tex, job, facts):
     usable = [(f, f['source'] if isinstance(f.get('source'), dict) else {}) for f in facts
               if f.get('category') in ('skill', 'skills') and f.get('confirmed')
               and not f.get('retired') and not f.get('conflict')]
-    # Already on the resume: the placeholder's own line and the skills lines imported from the master.
-    listed = set()
-    for line in tex.splitlines():
-        if SKILLS_PLACEHOLDER in line:
-            listed |= _listed(re.sub(r'\\\\|\\[A-Za-z]+\*?|[{}]', ' ', plain(line.replace(SKILLS_PLACEHOLDER, ' '))))
-    for fact, source in usable:
-        if source.get('master'):
-            listed |= _listed(fact['text'])
+    # Already on the resume: the placeholder's section of the master and the skills lines
+    # imported from it. A name counts as shown by its key or as a whole term, whatever
+    # separates it from its neighbours (a comma, \textbullet or $\cdot$).
+    shown = _shown(tex) + [fact['text'] for fact, source in usable if source.get('master')]
+    listed = {key for text in shown for line in text.splitlines() for key in _listed(line)}
+    shown = '\n'.join(shown)
     skills = []
     for fact, source in usable:
         if source.get('master'):
@@ -253,18 +289,19 @@ def relevant_skills(tex, job, facts):
             continue
         for name in names:
             key = _skill_key(name)
-            if key and key not in listed and _mentions(vacancy, name):
+            if key and key not in listed and not _mentions(shown, name, prose=False) and _mentions(vacancy, name):
                 listed.add(key)
                 skills.append(name)
     return skills
 
 
 def fill_skills(tex, skills):
-    if skills:
-        return tex.replace(SKILLS_PLACEHOLDER, documents.tex_escape(', '.join(skills)))
-    # Nothing to add: the placeholder takes its list comma with it.
-    placeholder = re.escape(SKILLS_PLACEHOLDER)
-    return re.sub(r',\s*%s|%s(?:[ \t]*,[ \t]*)?' % (placeholder, placeholder), '', tex)
+    """The names go in the first placeholder; any other placeholder is removed, as is the
+    first when there is nothing to add."""
+    head, found, rest = tex.partition(SKILLS_PLACEHOLDER)
+    if skills and found:
+        return head + documents.tex_escape(', '.join(skills)) + _UNUSED_PLACEHOLDER.sub('', rest)
+    return _UNUSED_PLACEHOLDER.sub('', tex)
 
 
 def render(root, directory, job, facts, available_facts=None):
