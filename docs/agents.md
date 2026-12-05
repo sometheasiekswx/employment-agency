@@ -278,6 +278,13 @@ Read `agent-capabilities` in the local app for verified runtime and channel read
 
 ## Correcting local records
 
+If an official page declared a photograph as a logo, verify the intended mark
+visually. Use `company-logo-backfill` with its official page and evidence.
+Supply the selected `logo_url`, the normalized replacement's `expected_sha256`
+and the current image's `replace_sha256` in that employer's source entry.
+The app rechecks both images, retains the original and records the change.
+Verify the result on the board. Normal backfill keeps existing images.
+
 On a backed-up SQLite workspace, `company-repair-greenhouse` accepts a verified
 `source_id` and `confirmed: true`. It replaces placeholder requisitions using
 stored board evidence. Posting IDs are provisional where the opening ID was

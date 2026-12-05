@@ -631,6 +631,31 @@ class CompanyLogoWorkspaceTests(unittest.TestCase):
         self.assertEqual(self.w.read(), before)
         self.assertEqual(self.w.database.summary()['revision'], revision)
 
+    def test_replacement_checks_both_hashes_and_retains_original_evidence(self):
+        eid = self.s.action('company-map', {'job_id': self.first['id'], 'confirmed': True})['employer_id']
+        markup = structured_page({'@type': 'Organization', 'name': self.first['employer'], 'logo': LOGO})
+        request = {'url': HOME, 'evidence': 'Verified branding page'}
+        def submit(data, body):
+            with patch.object(sources, 'request', side_effect=[
+                response(HOME, markup, 'text/html'), response(LOGO, body, 'image/png'),
+            ]):
+                return self.backfill([eid], {eid: data})['companies'][0]
+        old = submit(request, self.mark)['sha256']
+        image = image_bytes((192, 72))
+        new = store.digest(assets.normalize(image, 'image/png'))
+        proof = {**request, 'logo_url': LOGO, 'expected_sha256': new, 'replace_sha256': old}
+        before = self.w.read()
+        with self.assertRaisesRegex(ValueError, 'Replacing a logo'):
+            submit({**request, 'replace_sha256': old}, image)
+        self.assertEqual(submit({**proof, 'replace_sha256': '0' * 64}, image)['status'], 'failure')
+        self.assertEqual(submit(proof, self.mark)['status'], 'failure')
+        self.assertEqual(self.w.read(), before)
+        self.assertEqual(submit(proof, image)['sha256'], new)
+        self.assertEqual(submit(proof, image)['status'], 'already_present')
+        event, = [row for row in self.w.read()['events'] if row['type'] == 'company_logo_replaced']
+        self.assertEqual(event['previous_logo']['sha256'], old)
+        self.assertTrue(assets.read(self.w.path, old))
+
     def test_reviewed_image_is_declared_by_the_selected_page_before_save(self):
         employer_id = self.s.action('company-map', {'job_id': self.first['id'], 'confirmed': True})['employer_id']
         official = HOME + 'en/about/'

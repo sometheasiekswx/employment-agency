@@ -158,7 +158,11 @@ def enrich_discovered(workspace, job_ids, *, deadline=None):
 
 def saved_logo(root, employer, supplied=None):
     sha256 = logo_hash(employer)
-    if not assets.read(root, sha256):
+    intact = assets.read(root, sha256)
+    replacing = (supplied or {}).get('replace_sha256')
+    if replacing and (not intact or sha256 not in (replacing, supplied['expected_sha256'])):
+        return {'status': 'failure', 'reason': 'The saved logo changed. Review it again before replacing it.'}
+    if not intact or (replacing and sha256 == replacing):
         return None
     logo = employer['logo']
     if supplied:
@@ -170,6 +174,8 @@ def saved_logo(root, employer, supplied=None):
                 or logo.get('requested_page') != supplied['url']
                 or logo.get('reviewed_url') != supplied.get('logo_url')
                 or logo.get('evidence') != supplied['evidence'].strip()):
+            if replacing:
+                return {'status': 'failure', 'reason': 'Review the current branding evidence before replacing it.'}
             return None
     return {'status': 'already_present', 'sha256': sha256, 'page_url': logo.get('page_url')}
 
@@ -196,7 +202,11 @@ def store_logo(workspace, employer, provenance, data, final_url, *, job_id=None,
             raise ValueError('The verified branding source changed during retrieval')
         current_hash = logo_hash(current)
         if current_hash and current_hash != sha256 and assets.read(workspace.path, current_hash):
-            raise LogoMismatch('The saved logo differs from the image found on the selected official source')
+            if (supplied or {}).get('replace_sha256') != current_hash:
+                raise LogoMismatch('The saved logo differs from the image found on the selected official source')
+            state['events'].append({'at': now(), 'type': 'company_logo_replaced',
+                                    'employer_id': current['id'], 'previous_logo': current['logo'],
+                                    'replacement_sha256': sha256})
         assets.persist(workspace.path, data)
         current['logo'] = {'sha256': sha256, **provenance, 'final_url': final_url, 'retrieved_at': now()}
         return {'status': 'success', 'sha256': sha256, 'page_url': provenance['page_url']}
@@ -293,7 +303,7 @@ def backfill(workspace, args):
     for employer_id, evidence in supplied.items():
         if (not inventory[employer_id]['employer_id'] or not isinstance(evidence, dict)
                 or not {'url', 'evidence'} <= evidence.keys()
-                or evidence.keys() - {'url', 'evidence', 'expected_sha256', 'logo_url'}
+                or evidence.keys() - {'url', 'evidence', 'expected_sha256', 'logo_url', 'replace_sha256'}
                 or not isinstance(evidence['evidence'], str)
                 or not evidence['evidence'].strip() or len(evidence['evidence']) > 1000):
             raise ValueError('Identify the verified official branding page and its evidence for a confirmed employer')
@@ -302,6 +312,12 @@ def backfill(workspace, args):
             not isinstance(evidence['expected_sha256'], str) or not assets.SHA256.fullmatch(evidence['expected_sha256'])
         ):
             raise ValueError('Use the expected logo SHA-256 of the reviewed normalized PNG')
+        if 'replace_sha256' in evidence and (
+            not isinstance(evidence['replace_sha256'], str) or not assets.SHA256.fullmatch(evidence['replace_sha256'])
+            or not evidence.get('logo_url') or not evidence.get('expected_sha256')
+            or evidence['replace_sha256'] == evidence['expected_sha256']
+        ):
+            raise ValueError('Replacing a logo requires the current SHA-256, selected URL and different expected SHA-256')
         if 'logo_url' in evidence:
             if 'expected_sha256' not in evidence:
                 raise ValueError('Supply the expected logo SHA-256 when selecting an exact logo URL')
