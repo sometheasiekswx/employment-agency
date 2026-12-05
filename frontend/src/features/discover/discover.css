@@ -104,6 +104,11 @@
   justify-content: space-between;
   margin: 0 0 12px;
 }
+.discover-summary .discover-result-count {
+  flex: 1 1 6rem;
+  font-variant-numeric: tabular-nums;
+  text-wrap: balance;
+}
 .discover-search-sources {
   display: flex;
   flex-wrap: wrap;
@@ -194,6 +199,9 @@
   border: 0;
   border-radius: 0;
   background: transparent;
+}
+.discover-column[data-deferred] {
+  position: relative;
 }
 .discover-column > header {
   display: flex;

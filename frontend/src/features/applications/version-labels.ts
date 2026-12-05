@@ -51,7 +51,10 @@ export function applicationVersionLabels(
     return first === second ? 0 : first < second ? -1 : 1;
   });
   return versions.map((application, index) => {
-    const title = `Version ${index + 1} · ${applicationStatusLabel(application.status, preview)}`;
+    const status = application.document_correction
+      ? "Reserved files · Not sent"
+      : applicationStatusLabel(application.status, preview);
+    const title = `Version ${index + 1} · ${status}`;
     const date = application.created_at
       ? displayDate(application.created_at, timezone)
       : "Date not recorded";
@@ -64,39 +67,49 @@ export function applicationVersionLabels(
   });
 }
 
-/** Match the full canonical folder, never a similar role or employer name. */
-export function historyVersionLabel(
-  version: HistoryVersion,
+/** Number each requested role once. A folder can contain several decisions. */
+export function labelHistory(
+  versions: HistoryVersion[],
   applications: Application[],
   timezone: string,
   preview = false,
 ) {
-  const folder = [
-    "applications",
-    version.city,
-    version.company,
-    version.job,
-    version.label,
-  ].join("/");
-  const records = applications.filter(
-    (application) => application.folder === folder,
-  );
-  const labels = records.map((record) =>
-    applicationVersionLabels(applications, record, timezone, preview).find(
-      (label) => label.application.id === record.id,
-    )!,
-  );
-  return {
-    title:
-      labels.length === 1
-        ? labels[0].title
-        : labels.length > 1
-          ? "Shared document version"
-          : "Preserved document version",
-    date:
-      labels.length === 1
-        ? labels[0].date
-        : displayDate(version.generated_at, timezone),
-    records: labels,
-  };
+  const byRole = new Map<string, Application[]>();
+  const byFolder = new Map<string, Application[]>();
+  for (const application of applications) {
+    const { job_id, folder } = application;
+    if (job_id) {
+      const role = byRole.get(job_id);
+      if (role) role.push(application);
+      else byRole.set(job_id, [application]);
+    }
+    if (folder) {
+      const records = byFolder.get(folder);
+      if (records) records.push(application);
+      else byFolder.set(folder, [application]);
+    }
+  }
+  const labels = new Map<Application, VersionLabel>();
+  function labelFor(record: Application) {
+    if (!labels.has(record)) {
+      const role = byRole.get(record.job_id) ?? [record];
+      for (const label of applicationVersionLabels(role, record, timezone, preview))
+        labels.set(label.application, label);
+    }
+    return labels.get(record)!;
+  }
+  return versions.map((version) => {
+    // Only a full canonical folder match identifies the saved files.
+    const folder = ["applications", version.city, version.company, version.job, version.label].join("/");
+    const records = (byFolder.get(folder) ?? []).map(labelFor);
+    const single = records.length === 1 ? records[0] : undefined;
+    return {
+      ...version,
+      display: {
+        title: single?.title ?? (records.length ? "Shared document version" : "Preserved document version"),
+        date: single?.date ?? displayDate(version.generated_at, timezone),
+        records,
+      },
+    };
+  });
 }

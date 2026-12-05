@@ -2,11 +2,12 @@ import type { ApiClient } from "@/lib/api";
 import type { RankedJob } from "@/lib/models";
 
 type RankingClient = Pick<ApiClient, "action">;
+export type BoardRanking = { job: Pick<RankedJob["job"], "id">; match: RankedJob["match"] };
 interface Entry {
   key: string;
   expiresAt: number;
-  rows?: RankedJob[];
-  pending?: Promise<RankedJob[]>;
+  rows?: BoardRanking[];
+  pending?: Promise<BoardRanking[]>;
 }
 interface WorkspaceCache {
   workspace: string;
@@ -44,7 +45,8 @@ export async function loadRanking(
   profileId: string,
   key: string,
   force = false,
-): Promise<RankedJob[]> {
+  board = false,
+): Promise<BoardRanking[]> {
   const cache = cacheFor(client, workspace);
   const previous = cache.get(profileId);
   if (!force && previous?.key === key) {
@@ -53,7 +55,7 @@ export async function loadRanking(
   }
   const entry: Entry = { key, expiresAt: 0 };
   entry.pending = client
-    .action<RankedJob[]>("rank", { profile_id: profileId })
+    .action<BoardRanking[]>("rank", { profile_id: profileId, ...(board ? { board: true } : {}) })
     .then(
       (rows) => {
         if (cache.get(profileId) === entry) {
@@ -68,6 +70,9 @@ export async function loadRanking(
         throw error;
       },
     );
+  // A profile may contain thousands of matches. Bound memory across profile switches.
+  cache.delete(profileId);
+  if (cache.size >= 2) cache.delete(cache.keys().next().value!);
   cache.set(profileId, entry);
   return entry.pending;
 }

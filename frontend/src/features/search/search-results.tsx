@@ -1,15 +1,16 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Field, Form, TextArea, text } from "@/components/controls";
 import { useDraft } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
-import { requirementEvidence } from "@/features/discover/discovery";
+import { companyListingLimit, employerKey, requirementEvidence } from "@/features/discover/discovery";
 import { downloadJson } from "@/lib/api";
 import { OpportunityListingLink } from "@/features/discover/opportunity-listing-link";
 import { advertisedSalary } from "@/lib/format";
 import type { Fact, Job, RankedJob } from "@/lib/models";
 import { RunForm } from "./runs";
+import { JobDescription } from "./job-description";
 import styles from "./search-results.module.css";
 
 const jobsPerPage = 12;
@@ -24,8 +25,9 @@ function SearchMatchDetails({
     ? match.preferences.filter((item) => typeof item === "string")
     : [];
   const expectation = match.salary_expectation as Job["expectation"];
+  const [open, setOpen] = useState(false);
   return (
-    <details className={styles.details}>
+    <details className={styles.details} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>Requirement evidence and job details</summary>
       <h4>Career evidence</h4>
       {evidence.length ? (
@@ -67,10 +69,12 @@ function SearchMatchDetails({
           {typeof expectation.basis === "string" && <p>{expectation.basis}</p>}
         </>
       )}
-      {job.description && (
+      {(job.description || (open && job.description_sha256)) && (
         <>
           <h4>Listing description</h4>
-          <p className={styles.description}>{job.description}</p>
+          <JobDescription job={job}>
+            {(text) => <p className={styles.description}>{text}</p>}
+          </JobDescription>
         </>
       )}
     </details>
@@ -88,15 +92,34 @@ export function SearchResults() {
   const rankTrigger = useRef<HTMLButtonElement>(null);
   const resultsSummary = useRef<HTMLParagraphElement>(null);
   const firstNewResult = useRef<HTMLHeadingElement>(null);
-  const terms = query.split(/\s+/);
-  const filtered = query
-    ? (ranking ?? []).filter(({ job }) => {
-        const searchable = [job.title, job.employer, job.location, job.city]
-          .join(" ")
-          .toLocaleLowerCase();
-        return terms.every((term) => searchable.includes(term));
-      })
-    : (ranking ?? []);
+  const { filtered, limited } = useMemo(() => {
+    const filtered: RankedJob[] = [];
+    if (!ranking?.length) return { filtered, limited: false };
+    // The compact ranking omits company IDs. Join against the workspace so
+    // verified aliases across cities share a limit without changing rank order.
+    const listings = new Map(state.jobs.map((job) => [job.id, job]));
+    const counts = new Map<string, number>();
+    const terms = query.split(/\s+/);
+    let limited = false;
+    for (const row of ranking) {
+      const { job } = row;
+      const listing = listings.get(job.id) ?? job;
+      if (query) {
+        const searchable = [job.title, job.employer, listing.company?.name, job.location, job.city]
+          .join(" ").toLocaleLowerCase();
+        if (!terms.every((term) => searchable.includes(term))) continue;
+      }
+      const key = employerKey(listing);
+      const count = counts.get(key) ?? 0;
+      if (count === companyListingLimit) {
+        limited = true;
+        continue;
+      }
+      counts.set(key, count + 1);
+      filtered.push(row);
+    }
+    return { filtered, limited };
+  }, [ranking, state.jobs, query]);
   const visibleRows = filtered.slice(0, visibleLimit);
   const nextCount = Math.min(jobsPerPage, filtered.length - visibleRows.length);
 
@@ -169,10 +192,11 @@ export function SearchResults() {
           <p className={styles.countDetail}>
             No ranked jobs match this filter.
           </p>
-        ) : (ranking?.length && query) || nextCount > 0 ? (
+        ) : (ranking?.length && query) || nextCount > 0 || limited ? (
           <p className={styles.countDetail}>
             Showing {visibleRows.length} of {filtered.length}
             {query ? " matching" : ""} {filtered.length === 1 ? "job" : "jobs"}
+            {limited && ` · Up to ${companyListingLimit} per company. Narrow the filter to see other roles.`}
           </p>
         ) : null}
       </div>

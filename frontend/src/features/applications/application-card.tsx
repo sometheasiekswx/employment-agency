@@ -13,7 +13,7 @@ import {
 } from "@/components/controls";
 import { useWorkspace } from "@/components/workspace-provider";
 import { useDraft } from "@/components/unsaved";
-import { applicationHref, displayDate } from "@/lib/format";
+import { applicationHref, displayDate, errorMessage } from "@/lib/format";
 import type { Application, EditorDocument, Job } from "@/lib/models";
 import { FileLink } from "./file-link";
 import { ApplicationDetails } from "./application-details";
@@ -32,6 +32,39 @@ const fileLabels = {
   "evidence.json": "Source evidence",
 };
 
+type FileCheck = { file_changes: string[]; letter_warning: string };
+
+function useFileCheck(app: Application, hidden?: boolean) {
+  const { client } = useWorkspace();
+  const [result, setResult] = useState<{ app: Application; files?: FileCheck; error?: string }>();
+  useEffect(() => {
+    if (hidden || !app.file_check_required) return;
+    let active = true;
+    let busy = false;
+    const check = async () => {
+      if (busy || document.visibilityState === "hidden") return;
+      busy = true;
+      try {
+        const files = await client.action<FileCheck>("application-file-check", { id: app.id });
+        if (active) setResult({ app, files });
+      } catch (error) {
+        if (active) setResult({ app, error: errorMessage(error) });
+      } finally {
+        busy = false;
+      }
+    };
+    void check();
+    const timer = setInterval(check, 8000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [client, app, hidden]);
+  return result?.app === app ? result : undefined;
+}
+
 export function ApplicationCard({
   app,
   job,
@@ -46,6 +79,10 @@ export function ApplicationCard({
   view?: "all" | "files" | "activity";
 }) {
   const { state, client, run } = useWorkspace();
+  const check = useFileCheck(app, hidden);
+  const changes = check?.files?.file_changes ?? app.file_changes;
+  const correctionBlock = app.submission_correction_blocked ||
+    (changes?.length ? "Validate the changed files before correcting this record." : "");
   const { canLeave } = useDraft();
   const [comment, setComment] = useState("");
   const [reviewFormRevision, setReviewFormRevision] = useState(0);
@@ -117,6 +154,8 @@ export function ApplicationCard({
       tabIndex={-1}
       aria-labelledby={headingId}
     >
+      {app.file_check_required && !check && <p role="status">Checking application files…</p>}
+      {check?.error && <p role="alert">Could not check the files. {check.error}</p>}
       <header className="dossier-header" hidden={view === "files"}>
         <h2 id={headingId}>{app.title}</h2>
         <p>
@@ -145,6 +184,10 @@ export function ApplicationCard({
               : "Sample application. No application was sent."}
           </p>
         )}
+        {app.document_correction && (
+          <p className="warning">These reserved files were not sent. {app.document_correction.reason}</p>
+        )}
+        {check?.files?.letter_warning && <p className="warning">{check.files.letter_warning}</p>}
         {Boolean(app.warnings?.length) && (
           <p className="warning">{app.warnings?.join(" · ")}</p>
         )}
@@ -255,10 +298,10 @@ export function ApplicationCard({
             </div>
           </details>
         )}
-        {Boolean(app.file_changes?.length) && (
+        {Boolean(changes?.length) && (
           <div className="error">
             <p>
-              Files changed on disk: {app.file_changes?.join(", ")}. The
+              Files changed on disk: {changes?.join(", ")}. The
               verified original is preserved for recovery.
             </p>
             <Action
@@ -332,13 +375,14 @@ export function ApplicationCard({
         {app.status === "submitted" &&
           !app.submission_correction &&
           !client.preview &&
-          (app.submission_correction_blocked ? (
-            <p className="muted">{app.submission_correction_blocked}</p>
+          (correctionBlock ? (
+            <p className="muted">{correctionBlock}</p>
           ) : (
             <button
               type="button"
               className="secondary"
-              disabled={reviewBusy || Boolean(decision) || !app.manifest_hash}
+              disabled={reviewBusy || Boolean(decision) || !app.manifest_hash ||
+                (app.file_check_required && !check?.files)}
               onClick={(event) => openDecision("correct", event.currentTarget)}
             >
               Correct submission record…

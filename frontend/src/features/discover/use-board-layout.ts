@@ -12,7 +12,7 @@ const movingParts =
 const settling = { duration: 200, easing: "cubic-bezier(.16,1,.3,1)" };
 
 /** Measured grid placement and FLIP share one lifecycle, including resizes. */
-export function useBoardLayout(scope: string, animate: boolean) {
+export function useBoardLayout(scope: string, animate: boolean, layout: string) {
   const board = useRef<HTMLDivElement>(null);
   const memory = useRef({
     scope: "",
@@ -41,7 +41,7 @@ export function useBoardLayout(scope: string, animate: boolean) {
       ...element.querySelectorAll<HTMLElement>(".discover-column"),
     ];
     let frame = 0;
-    const pack = () => {
+    const pack = (mutation: boolean) => {
       const width = element.getBoundingClientRect().width;
       const resized = state.width !== 0 && Math.abs(state.width - width) > 0.5;
       state.width = width;
@@ -65,9 +65,7 @@ export function useBoardLayout(scope: string, animate: boolean) {
       const row = parseFloat(style.getPropertyValue("--discover-row-size"));
       const gap = parseFloat(style.getPropertyValue("--discover-group-gap"));
       if (!columns || !row) return;
-      const spans = sections.map((section) =>
-        Math.ceil((section.getBoundingClientRect().height + gap) / row),
-      );
+      const heights = sections.map((section) => section.getBoundingClientRect().height);
       const ends = Array<number>(columns).fill(0);
       sections.forEach((section, index) => {
         const id = section.dataset.companyId!;
@@ -78,17 +76,22 @@ export function useBoardLayout(scope: string, animate: boolean) {
         }
         section.style.gridColumnStart = String(column + 1);
         section.style.gridRowStart = String(ends[column] + 1);
-        section.style.gridRowEnd = `span ${spans[index]}`;
-        ends[column] += spans[index];
+        const span = Math.ceil((heights[index] + gap) / row);
+        section.style.gridRowEnd = `span ${span}`;
+        if (!section.dataset.deferred)
+          section.style.setProperty("--company-height", `${heights[index]}px`);
+        ends[column] += span;
       });
       element.dataset.compact = "true";
       // Keep the scroll extent while reviewing, including near the page bottom.
       // Otherwise the browser clamps scrollY when the tallest column shrinks.
-      state.minimumHeight = Math.max(
-        state.minimumHeight,
-        Math.max(...ends) * row,
-      );
-      element.style.minHeight = `${state.minimumHeight + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)}px`;
+      const extent = Math.max(...ends) * row;
+      if (mutation && !reset && !resized)
+        state.minimumHeight = Math.max(0, window.innerHeight - element.getBoundingClientRect().top);
+      // An estimate can exceed the actual height. Never keep that overestimate
+      // as a permanent space after the last company.
+      state.minimumHeight = Math.min(state.minimumHeight, element.offsetHeight);
+      element.style.minHeight = `${Math.max(state.minimumHeight, extent + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom))}px`;
 
       const origin = element.getBoundingClientRect();
       const parts = sections.flatMap((section) => [
@@ -135,7 +138,7 @@ export function useBoardLayout(scope: string, animate: boolean) {
         // Resizing follows the viewport directly; mutation motion should not
         // trail behind a window resize or an inspector changing board width.
         if (
-          reset ||
+          !mutation || reset ||
           resized ||
           !motion.current ||
           typeof part.animate !== "function"
@@ -173,14 +176,15 @@ export function useBoardLayout(scope: string, animate: boolean) {
       state.positions = next;
     };
 
-    // Measure each committed render, including compact-card/header changes
-    // whose IDs did not change. This runs before focus restoration and paint.
-    pack();
+    // Repack changed groups and inspector widths before restoring focus.
+    // The observer covers content height changes without measuring an
+    // unchanged board on every keystroke or progress update.
+    pack(true);
     // Font/image/viewport changes can resize the grid itself. Defer observer
     // writes to the next frame to avoid a ResizeObserver feedback loop.
     const observer = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(pack);
+      frame = requestAnimationFrame(() => pack(false));
     });
     observer.observe(element);
     sections.forEach((section) => observer.observe(section));
@@ -188,7 +192,7 @@ export function useBoardLayout(scope: string, animate: boolean) {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  });
+  }, [scope, layout]);
 
   useLayoutEffect(() => {
     const animations = memory.current.animations;

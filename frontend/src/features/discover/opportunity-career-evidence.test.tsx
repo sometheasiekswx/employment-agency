@@ -38,6 +38,21 @@ function requirementRow(requirement: string) {
   );
 }
 
+it("confirms a schedule on this listing without turning it into a skill", async () => {
+  const save = vi.fn().mockResolvedValue(undefined);
+  render(
+    <OpportunityCareerEvidence
+      job={{ ...job, requirements: ["Available on weekends"] }}
+      facts={[]}
+      evidence={undefined}
+      assessmentAvailable={false}
+      onAddEvidence={save}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: /Confirm for this job only/ }));
+  expect(save).toHaveBeenCalledExactlyOnceWith("Available on weekends", "", true);
+});
+
 it("shows the saved career skill for a job opened without a profile assessment", async () => {
   const user = userEvent.setup();
   const save = vi.fn().mockResolvedValue(undefined);

@@ -94,7 +94,11 @@ function Receipt({
         </details>
       )}
       {attempt.status === "confirmed" &&
-        (version ? (
+        (attempt.document_correction ? (
+          <p className="warning">
+            The reserved files were not sent. {attempt.document_correction.reason}
+          </p>
+        ) : version ? (
           <div className="actions">
             {version.documents?.["resume.pdf"] && (
               <FileLink id={version.id} name="resume.pdf" download>
@@ -178,7 +182,7 @@ export function SubmissionRecord({
   const matchesRecord = (item: SubmissionAttempt) =>
     item.status === "confirmed" &&
     (application?.status !== "submitted" ||
-      (item.document_application_id === undefined
+      (item.document_correction || item.document_application_id === undefined
         ? item.application_id
         : item.document_application_id) === application.id);
   const shown =

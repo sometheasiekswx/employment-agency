@@ -1,5 +1,13 @@
 # Changelog
 
+## After 0.8.0 — current main
+
+These source updates are newer than the tagged 0.8.0 wheel. Private installed builds require an explicit upgrade.
+
+- Opportunities scrolls continuously. Jobs displays at most ten matching listings per company and fills openings after decisions. History and the listing editor load smaller result sets. The local board defers descriptions and document validation until needed, and reuses compressed overviews, rankings and indexed history.
+- Greenhouse placeholders fall back to the opening ID or the verified posting. The app can repair old placeholder groups, record attachment errors without reversing a submission, and confirm requirements for a single job.
+- Copy agent instructions present at most 10 fitting roles per company, seating saved highlights first and varying the rest by role type, and report how many were omitted. Completion still covers every checked job. The handoff judges fit against the profile's target roles and confirmed facts, explains when highlights are required, warns against repeated job-board probing and documents logo retrieval limits. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
+
 ## 0.8.0 — 30 November 2026
 
 Drag the desktop sidebar’s full edge to keep a labeled width between 219 and 272 px or snap to the compact icon rail. The minimized rail keeps the original icon sizes and puts 2 px between buttons. On mobile, tap or drag the dock’s top edge to open it below the page header with Profile details expanded. The compact dock includes a Search tab. [Navigation design](DESIGN.md#composition-and-navigation)

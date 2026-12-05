@@ -367,6 +367,12 @@ def url_job(url, *, cache=None):
     )
 
 
+def greenhouse_requisition(value):
+    """Some boards publish an instruction in place of an employer requisition."""
+    key = str(value or "").strip()
+    return "" if " ".join(key.lower().split()) in {"see opening id", "n/a", "tbd"} else key
+
+
 def discover(kind, board, *, fetch=None):
     fetch = fetch or get
     if not re.fullmatch("[A-Za-z0-9_-]{1,100}", board):
@@ -389,7 +395,8 @@ def discover(kind, board, *, fetch=None):
                 j["absolute_url"],
                 "greenhouse:" + board,
                 source_requisition=f"greenhouse:{board}:{j['id']}" if j.get("id") is not None else "",
-                vacancy_requisition=str(j.get("requisition_id") or j.get("internal_job_id") or ""),
+                vacancy_requisition=greenhouse_requisition(j.get("requisition_id"))
+                or str(j.get("internal_job_id") or ""),
             )
             for j in postings
         ]

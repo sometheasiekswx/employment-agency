@@ -95,6 +95,7 @@ export interface Job {
   source?: string;
   email?: string;
   description?: string;
+  description_sha256?: string;
   requirements?: string[];
   requirement_evidence?: Record<
     string,
@@ -126,6 +127,7 @@ export interface ReviewComment {
   text: string;
 }
 export interface Application {
+  document_correction?: { at: string; reason: string };
   id: string;
   job_id: string;
   title: string;
@@ -162,10 +164,12 @@ export interface Application {
   warnings?: string[];
   documents?: Record<string, string>;
   file_changes?: string[];
+  file_check_required?: boolean;
   migration_warning?: string;
   comments: ReviewComment[];
 }
 export interface WorkspaceSettings {
+  matching_key?: string;
   agent_queue?: boolean;
   workspace_id?: string;
   snapshot?: {
@@ -268,6 +272,7 @@ export interface AgentRun {
 }
 
 export interface SubmissionAttempt {
+  document_correction?: Application["document_correction"];
   id: string;
   application_id: string;
   document_application_id?: string | null;
@@ -373,6 +378,7 @@ export interface WorkspaceState {
 export interface StateResponse {
   state: WorkspaceState;
   token: string;
+  version?: string;
 }
 export type Block = [string, string];
 export interface EditorDocument {

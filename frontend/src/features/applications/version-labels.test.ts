@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Application, HistoryVersion } from "@/lib/models";
-import { historyVersionLabel } from "./version-labels";
+import { labelHistory } from "./version-labels";
 
 const history: HistoryVersion = {
   id: "preserved-files",
@@ -42,7 +42,7 @@ it("does not infer an external record's status from a similarly named folder", (
       "Other Systems",
     ),
   };
-  const result = historyVersionLabel(history, [otherEmployer], "UTC");
+  const result = labelHistory([history], [otherEmployer], "UTC")[0].display;
   expect(result.title).toBe("Preserved document version");
   expect(result.records).toEqual([]);
   expect(result.title).not.toMatch(/Draft|Reviewed|Submitted|Rejected/);
@@ -65,7 +65,7 @@ it("keeps separate correction and recovery labels when records share the same fi
       reason: "Fictional correction",
     },
   };
-  const result = historyVersionLabel(history, [submitted, recovered], "UTC");
+  const result = labelHistory([history], [submitted, recovered], "UTC")[0].display;
   expect(result.title).toBe("Shared document version");
   expect(result.date).toBe("6 Nov 2026, 12:30 pm UTC");
   expect(result.records.map((record) => record.label)).toEqual([
@@ -75,5 +75,16 @@ it("keeps separate correction and recovery labels when records share the same fi
   expect(result.records.map((record) => record.application.id)).toEqual([
     submitted.id,
     recovered.id,
+  ]);
+});
+
+it("numbers a scoped version across every folder of its role, preserving shared record order", () => {
+  const latest = application("latest", "2026-11-09");
+  const earlier = { ...application("earlier", ""), folder: "other documents" };
+  const middle = application("middle", "2026-11-08", "submitted");
+  const orphan = { ...application("orphan", ""), job_id: "" };
+  const [item] = labelHistory([history], [latest, earlier, middle, orphan], "UTC", true);
+  expect(item.display.records.map(({ title }) => title)).toEqual([
+    "Version 3 · Draft", "Version 2 · Sample submission", "Version 1 · Draft",
   ]);
 });

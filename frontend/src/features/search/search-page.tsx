@@ -13,9 +13,11 @@ import {
 } from "@/components/controls";
 import { useWorkspace } from "@/components/workspace-provider";
 import { useDraft } from "@/components/unsaved";
+import { pageIndex, pageSize, ResultPages } from "@/components/result-pages";
 import type { Job } from "@/lib/models";
 import { ProfileForm } from "./profile-form";
 import { JobForm } from "./job-form";
+import { JobDescription } from "./job-description";
 import { SearchResults } from "./search-results";
 import { Runs } from "./runs";
 import { DiscoveryPanel } from "./discovery-panel";
@@ -25,6 +27,15 @@ export function SearchPage() {
   const local = !client.hosted && !client.preview;
   const profile = state.profiles.find((item) => item.id === profileId);
   const [editing, setEditing] = useState<Job>();
+  const [showSaved, setShowSaved] = useState(false);
+  const [listingPage, setListingPage] = useState(0);
+  const [listingQuery, setListingQuery] = useState("");
+  const query = listingQuery.trim().toLocaleLowerCase();
+  const listings = showSaved && query ? state.jobs.filter((job) =>
+    `${job.title} ${job.employer} ${job.location ?? ""}`.toLocaleLowerCase().includes(query),
+  ) : state.jobs;
+  const pageCount = Math.ceil(listings.length / pageSize);
+  const index = pageIndex(listingPage, pageCount);
   const { canLeave } = useDraft();
   const opportunityHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -187,11 +198,26 @@ export function SearchPage() {
                 ? "Edit job details"
                 : "Paste an advert or add details manually"}
             </summary>
-            <JobForm job={editing} onSaved={() => setEditing(undefined)} />
+            {editing ? (
+              <JobDescription job={editing}>
+                {(description) => (
+                  <JobForm job={{ ...editing, description }} onSaved={() => setEditing(undefined)} />
+                )}
+              </JobDescription>
+            ) : <JobForm />}
           </details>
-          <details>
+          <details onToggle={(event) => setShowSaved(event.currentTarget.open)}>
             <summary>Saved jobs ({state.jobs.length})</summary>
-            {state.jobs.map((job) => (
+            {showSaved && (state.jobs.length > pageSize || listingQuery) && (
+              <Field label="Filter saved jobs" name="listing_query" type="search"
+                value={listingQuery} onChange={(event) => {
+                  setListingQuery(event.target.value);
+                  setListingPage(0);
+                }} />
+            )}
+            {showSaved && <ResultPages label="Saved job pages" index={index} count={pageCount} onChange={setListingPage} />}
+            {showSaved && query && !listings.length && <p>No saved jobs match this filter.</p>}
+            {showSaved && listings.slice(index * pageSize, (index + 1) * pageSize).map((job) => (
               <p className="search-saved-job" key={job.id}>
                 {job.title} · {job.employer}{" "}
                 <button

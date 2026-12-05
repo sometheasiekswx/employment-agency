@@ -167,6 +167,25 @@ export const opportunitySearchSources = [
 export type OpportunitySearchScope = (typeof opportunitySearchSources)[number][0];
 type OpportunitySearchSource = Exclude<OpportunitySearchScope, "all">;
 
+export const companyListingLimit = 10;
+
+export function employerKey(job: Job) {
+  if (job.company?.id) return `employer:${job.company.id}`;
+  return `listing:${job.employer.trim().normalize("NFKC").toLocaleLowerCase().replace(/\s+/g, " ")}`;
+}
+
+/** Apply once to the ordered company, before dividing the board into pages. */
+export function companyShortlist<T extends { job: Job }>(roles: T[], selectedId: string) {
+  if (roles.length <= companyListingLimit) return roles;
+  const shown = roles.slice(0, companyListingLimit);
+  // An existing bookmark or deep link still opens, using the tenth slot.
+  if (selectedId && !shown.some(({ job }) => job.id === selectedId)) {
+    const linked = roles.find(({ job }) => job.id === selectedId);
+    if (linked) shown[companyListingLimit - 1] = linked;
+  }
+  return shown;
+}
+
 function matchesOpportunity(job: Job, query: string) {
   return (
     !query ||
@@ -189,12 +208,32 @@ function matchesOpportunity(job: Job, query: string) {
 export function searchOpportunities(
   query: string,
   candidates: Record<OpportunitySearchSource, Iterable<Job>>,
+  selectedId = "",
 ) {
   const term = query.trim().toLocaleLowerCase();
   const matches = new Map<string, { job: Job; sources: OpportunitySearchSource[] }>();
   const counts = { all: 0, jobs: 0, "to-apply": 0, applications: 0, removed: 0 };
+  const employers = new Map<string, { job: Job }[]>();
+  for (const job of candidates.jobs) {
+    if (!matchesOpportunity(job, term)) continue;
+    const key = employerKey(job);
+    const group = employers.get(key);
+    if (group) group.push({ job });
+    else employers.set(key, [{ job }]);
+  }
+  const omitted = new Map<string, number>();
+  const replacements = new Map<string, Job>();
+  for (const [key, listings] of employers) {
+    const shown = companyShortlist(listings, selectedId);
+    if (shown.length < listings.length) {
+      omitted.set(key, listings.length - shown.length);
+      replacements.set(key, listings.find((item) => !shown.includes(item))!.job);
+    }
+    for (const { job } of shown) matches.set(job.id, { job, sources: ["jobs"] });
+  }
+  counts.jobs = matches.size;
   for (const [source] of opportunitySearchSources) {
-    if (source === "all") continue;
+    if (source === "all" || source === "jobs") continue;
     for (const job of candidates[source]) {
       const existing = matches.get(job.id);
       if (existing?.sources.includes(source)) continue;
@@ -205,7 +244,7 @@ export function searchOpportunities(
     }
   }
   counts.all = matches.size;
-  return { matches, counts };
+  return { matches, counts, omitted, replacements };
 }
 
 export function filterOpportunities(
@@ -241,12 +280,27 @@ export function groupOpportunities(rows: RankedJob[]) {
   for (const row of rows) {
     const { company, employer } = row.job;
     const name = company?.name || employer.trim() || "Hiring employer unknown";
-    const id = company?.id
-      ? `employer:${company.id}`
-      : `listing:${name.toLocaleLowerCase().replace(/\s+/g, " ")}`;
+    const id = employerKey(row.job);
     const group = groups.get(id);
     if (group) group.roles.push(row);
     else groups.set(id, { id, name, roles: [row] });
   }
   return [...groups.values()];
+}
+
+/** Jobs already fit in one section. Split long historical queues so that
+ * scrolling into one employer never mounts hundreds of application cards. */
+export function companySections<T extends { id: string; roles: RankedJob[] }>(groups: T[]) {
+  const sections: (T & { start: number; total: number; key: string })[] = [];
+  for (const group of groups) {
+    const total = group.roles.length;
+    for (let start = 0; start < total; start += companyListingLimit) {
+      sections.push({
+        ...group, key: start ? JSON.stringify([group.id, start]) : group.id,
+        roles: total > companyListingLimit ? group.roles.slice(start, start + companyListingLimit) : group.roles,
+        start, total,
+      });
+    }
+  }
+  return sections;
 }

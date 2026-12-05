@@ -1,0 +1,93 @@
+.pager {
+  --target: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.pager.pager > button,
+.jump {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  height: var(--target);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-soft);
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.pager.pager > button {
+  width: var(--target);
+  min-width: 0;
+}
+
+.pager.pager > button:disabled {
+  opacity: 0.35;
+}
+
+.jump {
+  position: relative;
+  gap: 5px;
+  padding-inline: 6px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.jump strong {
+  color: var(--link);
+  font-weight: 600;
+}
+
+.pager .jump select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+.jump:has(select:focus-visible),
+.pager > button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .pager.pager > button:enabled:hover,
+  .jump:hover {
+    background: var(--surface-hover);
+    color: var(--ink);
+  }
+}
+
+@media (max-width: 900px), (pointer: coarse) {
+  .pager {
+    --target: 44px;
+  }
+}
+
+@media (forced-colors: active) {
+  .pager {
+    outline: 1px solid ButtonText;
+  }
+}

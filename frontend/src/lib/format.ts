@@ -30,13 +30,15 @@ export function safeUrl(value?: string) {
     return undefined;
   }
 }
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 export function displayDate(value?: string, timezone = "UTC") {
   if (!value) return "Unknown";
   if (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(value)) return value;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   const dateOnly = value.length === 10;
-  return new Intl.DateTimeFormat("en-AU", {
+  const key = dateOnly ? "" : timezone;
+  const formatter = dateFormatters.get(key) ?? new Intl.DateTimeFormat("en-AU", {
     day: "numeric",
     month: "short",
     year: "numeric",
@@ -44,7 +46,10 @@ export function displayDate(value?: string, timezone = "UTC") {
       ? {}
       : { hour: "2-digit", minute: "2-digit", timeZoneName: "short" }),
     timeZone: dateOnly ? "UTC" : timezone,
-  }).format(date);
+  });
+  if (dateFormatters.size >= 8) dateFormatters.clear();
+  dateFormatters.set(key, formatter);
+  return formatter.format(date);
 }
 export const decisionDate = (
   app: Application,
@@ -119,6 +124,9 @@ export function known(value: unknown) {
   );
 }
 
+const compactNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 1, notation: "compact" });
+const standardNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
+
 export function advertisedSalary(
   job: Pick<Job, "salary">,
   {
@@ -140,10 +148,7 @@ export function advertisedSalary(
       ? salary!.max
       : undefined;
   if (!salary || (minimum == null && maximum == null)) return missing;
-  const numbers = new Intl.NumberFormat("en", {
-    maximumFractionDigits: compact ? 1 : 2,
-    notation: compact ? "compact" : "standard",
-  });
+  const numbers = compact ? compactNumber : standardNumber;
   const amount = (value: number) =>
     compact ? numbers.format(value).toLowerCase() : numbers.format(value);
   const range =

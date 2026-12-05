@@ -374,10 +374,15 @@ def candidates(path, data):
     return results or [{'text': line, 'association': '', 'dates': ''} for line in imports.extract(path, data).splitlines() if line.strip()]
 
 
-def status(workspace):
+def status(workspace, *, baseline=None):
     config = settings(workspace.path)
     path = inside(workspace.path, config['master'])
-    baseline = workspace.read().get('master', {})
+    if baseline is None:
+        with workspace.lock:
+            state = workspace.database.fields() if workspace.database else workspace.read()
+            if state.get('workspace_id') != workspace.workspace_id:
+                raise ValueError('Workspace identity changed on disk. Reopen the workspace.')
+            baseline = state.get('master', {})
     if not path.is_file():
         return {'path': config['master'], 'exists': False, 'changed': bool(baseline.get('sha256'))}
     data = path.read_bytes()

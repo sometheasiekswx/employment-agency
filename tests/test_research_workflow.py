@@ -392,6 +392,23 @@ class ResearchWorkflow(unittest.TestCase):
                 self.assertTrue(result['completion']['ready'])
                 self.assertFalse(result['completion']['coverage_complete'])
 
+    def test_guide_limits_match_the_code(self):
+        from employment_agency import company_logo_pages, company_logos, discovery, discovery_fetch
+
+        words = {1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five'}
+        guide = ' '.join(research_workflow.guide()['text'].split())
+        docs = ' '.join((research_workflow.GUIDE_PATH.parents[2] / 'docs' / 'agents.md').read_text('utf-8').split())
+        for text in (guide, docs):
+            self.assertIn(f'{company_logo_pages.PAGE_LIMIT // 1024} KB', text)
+            self.assertIn(f'{company_logo_assets.INPUT_LIMIT // 1024} KB', text)
+            self.assertIn(f'at most {words[company_logos.SOURCE_LIMIT]} pages', text)
+        self.assertIn(f'up to {discovery.MAX_INPUTS} URLs', guide)
+        self.assertIn(f'{discovery.RUN_SECONDS}-second budget', guide)
+        self.assertIn(f'{discovery.MAX_RUN_IMPORT}-listing import cap', guide)
+        self.assertIn(f'at most {words[discovery_fetch.FIRECRAWL_LIMIT]} Firecrawl pages', guide)
+        for host in company_logo_pages.SHARED_PUBLISHERS[:5]:
+            self.assertIn(host, guide)
+
     def test_live_prompt_resolves_guide_without_mutation_and_http_checks_are_protected(self):
         before = self.w.read()
         http = server(self.s, port=0)
@@ -404,6 +421,13 @@ class ResearchWorkflow(unittest.TestCase):
             with urlopen(origin + '/api/research-workflow') as response:
                 guide = json.load(response)['result']
             self.assertEqual(store.digest(guide['text'].encode()), guide['sha256'])
+            text = ' '.join(guide['text'].split())
+            for required in ('When 10 or fewer roles fit, present all of them',
+                             'present 10: seat any saved highlights first',
+                             'strongest remaining role of each distinct role type',
+                             'This limit applies only to what you present. Pass every checked job ID',
+                             'one `compared_job_ids` entry for every `vacancy_group_id` in the basis'):
+                self.assertIn(required, text)
             def post(operation, args, supplied_token=token):
                 request = Request(origin + '/api/' + operation, data=store.encode(args), headers={
                     'Content-Type': 'application/json', 'Origin': origin, 'X-Workspace-Token': supplied_token,

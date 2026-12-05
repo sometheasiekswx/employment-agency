@@ -13,6 +13,23 @@ const json = (body: unknown, status = 200) =>
   });
 
 describe("API transport", () => {
+  it("uses a local overview version for unchanged polls and keeps the token outside compressed JSON", async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ state: envelope().state }), {
+        headers: { "X-Workspace-Version": "v1", "X-Workspace-Token": "private-token" },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(json({ result: [] }));
+    vi.stubGlobal("fetch", fetch);
+    const client = new ApiClient(false);
+    const first = await client.state();
+    expect(first.version).toBe("v1");
+    expect(await client.state(first.version)).toBeUndefined();
+    expect(fetch.mock.calls[1][1].headers.get("X-Workspace-Version")).toBe("v1");
+    await client.action("rank");
+    expect(fetch.mock.calls[2][1].headers.get("X-Workspace-Token")).toBe("private-token");
+  });
+
   it("attaches the current local token to mutations and surfaces server errors", async () => {
     const fetch = vi
       .fn()

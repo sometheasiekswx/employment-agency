@@ -492,6 +492,55 @@ const { chromium, webkit } = require(
       );
       await snapshot(`responsive-${width}`);
     }
+    // Large feeds keep company slots across scrolls and replenish the tenth
+    // role on a decision. The mock receipts above never touch real records.
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      state.jobs = Array.from({ length: 18 }, (_, company) =>
+        Array.from({ length: 14 }, (_, role) => ({
+          id: `feed-${company}-${role}`,
+          employer: `Example ${company}`,
+          title: `Engineer ${company}.${role}`,
+          location: "Singapore", saved: false, removals: [],
+        })),
+      ).flat();
+      rankedIds = state.jobs.map(({ id }) => id);
+      await page.goto(base + "/discover/");
+      await card("feed-0-0").waitFor();
+      await settle();
+      const column = page.locator(".discover-column").first();
+      const tail = page.locator(".discover-column").last();
+      assert.equal(await column.locator(".discover-card").count(), 10);
+      assert.equal(await tail.locator(".discover-card").count(), 0);
+      assert.equal(await page.locator(".result-pages").count(), 0);
+      await tail.scrollIntoViewIfNeeded();
+      await card("feed-17-0").waitFor();
+      await card("feed-0-0").waitFor({ state: "detached" });
+      // A keyboard or assistive technology user can enter an unloaded group.
+      await column.getByRole("button", { name: "Show roles at Example 0" }).focus();
+      await card("feed-0-0").locator(":focus").waitFor();
+      await card("feed-0-2").getByTitle("Remove role", { exact: true }).click();
+      await card("feed-0-10").waitFor();
+      assert.equal(await column.locator(".discover-card").count(), 10);
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await card("feed-0-2").waitFor();
+      await card("feed-0-10").waitFor({ state: "detached" });
+      rejectSave = true;
+      await card("feed-0-0").getByTitle("Apply later", { exact: true }).click();
+      await page.getByText(/Your previous To apply choice is shown/).waitFor();
+      await card("feed-0-0").waitFor();
+      assert.equal(await card("feed-0-10").count(), 0);
+      await card("feed-0-9").locator(".discover-card-open").click();
+      const inspector = page.locator("dialog.discover-inspector[open]");
+      await inspector.getByRole("button", { name: "Apply later", exact: true }).click();
+      await page.waitForURL((url) => url.searchParams.get("opportunity") === "feed-0-10");
+      assert.equal(await column.locator(".discover-card").count(), 10);
+      assert.equal(await card("feed-0-9").count(), 0);
+      assert.equal(await card("feed-0-11").count(), 0);
+      await page.keyboard.press("Escape");
+      await inspector.waitFor({ state: "hidden" });
+      await card("feed-0-10").locator(":focus").waitFor();
+    }
     assert.deepEqual(errors, []);
     await context.close();
     console.log(

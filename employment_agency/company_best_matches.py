@@ -44,11 +44,10 @@ def potentially_suitable(job, profile, unavailable):
     removals = job.get('removals', [])
     return (job['id'] not in unavailable and job.get('availability') != 'closed'
             and not (removals and not removals[-1].get('restored_at'))
-            and not matching.match(job, profile, [])['hard_conflicts'])
+            and not matching.constraints(job, profile)[0])
 
 
-def eligible_inventory(jobs, employer, profile, links, unavailable):
-    result = {}
+def eligible_jobs(jobs, employer, profile, links, unavailable):
     for job in jobs:
         link = links.get(job['id'])
         if (not link or link['employer_id'] != employer['id']
@@ -56,13 +55,22 @@ def eligible_inventory(jobs, employer, profile, links, unavailable):
                 or job.get('availability') != 'retrieved'
                 or not potentially_suitable(job, profile, unavailable)):
             continue
-        result[job['id']] = {
-            'vacancy_id': link['vacancy_id'],
+        yield job
+
+
+def inventory_for(jobs, links):
+    return {
+        job['id']: {
+            'vacancy_id': links[job['id']]['vacancy_id'],
             'listing': listing_sha256(job),
             'posted_at': job.get('posted_at'),
             'requirements': job.get('requirement_evidence', {}),
-        }
-    return result
+        } for job in jobs
+    }
+
+
+def eligible_inventory(jobs, employer, profile, links, unavailable):
+    return inventory_for(eligible_jobs(jobs, employer, profile, links, unavailable), links)
 
 
 def comparison_context(state):
@@ -249,8 +257,8 @@ def current_picks(employer, profile, inventory, facts, groups, review):
 
 def review_status(employer, profile, jobs, context):
     links, unavailable, facts = context
-    inventory = eligible_inventory(jobs.values(), employer, profile, links, unavailable)
-    groups = distinct_inventory(inventory, jobs, links)
+    eligible = {job['id']: job for job in eligible_jobs(jobs.values(), employer, profile, links, unavailable)}
+    groups = vacancy_groups(eligible, links)
     count = len(set(groups.values()))
     result = {
         'employer_id': employer['id'], 'profile_id': profile['id'],
@@ -262,6 +270,7 @@ def review_status(employer, profile, jobs, context):
     if isinstance(reviews, dict) and profile['id'] not in reviews:
         return {**result, 'status': 'missing'}
     review = reviews.get(profile['id']) if isinstance(reviews, dict) else None
+    inventory = inventory_for(eligible.values(), links)
     picks = current_picks(employer, profile, inventory, facts, groups, review)
     return {**result, 'status': 'current', 'picks': picks} if picks else {**result, 'status': 'stale'}
 
@@ -280,7 +289,8 @@ def project(state):
     grouped = jobs_by_employer({job['id']: job for job in state['jobs']}, context[0])
     picks, statuses = [], []
     for employer in state.get('employers', []):
-        if jobs := grouped.get(employer['id']):
+        jobs = grouped.get(employer['id'], {})
+        if len(jobs) > 2:
             for profile in state['profiles']:
                 status = review_status(employer, profile, jobs, context)
                 if review_picks := status.pop('picks', None):

@@ -44,6 +44,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [attempt, setAttempt] = useState(0);
   const [selectedProfile, selectProfile] = useState("");
   const refreshSequence = useRef(0);
+  const activePoll = useRef(0);
+  const version = useRef<string | undefined>(undefined);
   const workspace = useRef("");
   const isCurrentWorkspace = useCallback((path: string) => workspace.current === path, []);
 
@@ -59,6 +61,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           const result = await client.state();
           if (alive) {
             workspace.current = result.state._workspace.path;
+            version.current = result.version;
             setSnapshot({ state: result.state, read });
             setError("");
           }
@@ -72,16 +75,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
-  const refresh = useCallback(async (onReadStarted?: (sequence: number) => void) => {
-    if (!client) return;
+  const refresh = useCallback(async (onReadStarted?: (sequence: number) => void, poll = false) => {
+    if (!client || (poll && activePoll.current)) return;
     const sequence = ++refreshSequence.current;
     onReadStarted?.(sequence);
-    const result = await client.state().catch((error) => {
-      if (sequence === refreshSequence.current)
+    if (poll) activePoll.current = sequence;
+    else version.current = undefined;
+    // A post-mutation read must advance stateRead even for a no-op write.
+    // Only idle polls can reuse the last accepted overview without rendering.
+    const result = await client.state(poll ? version.current : undefined).catch((error) => {
+      if (sequence === refreshSequence.current) {
+        version.current = undefined;
         setRefreshError(errorMessage(error));
+      }
       throw error;
+    }).finally(() => {
+      if (sequence === activePoll.current) activePoll.current = 0;
     });
-    if (sequence !== refreshSequence.current) return;
+    if (sequence !== refreshSequence.current || !result) return;
+    version.current = result.version;
     setRefreshError("");
     if (workspace.current !== result.state._workspace.path) {
       selectProfile("");
@@ -100,7 +112,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const interval = setInterval(
       () => {
         if (document.visibilityState !== "hidden") {
-          refresh().catch(() => {
+          refresh(undefined, true).catch(() => {
             // Refresh failures remain visible in the provider's scoped alert.
           });
         }
@@ -131,6 +143,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     refreshSequence.current++;
+    activePoll.current = 0;
+    version.current = undefined;
     workspace.current = "";
     client?.auth?.clear();
     setError("");

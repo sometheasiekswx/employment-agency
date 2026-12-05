@@ -185,33 +185,34 @@ def submission_time(values, zone):
     return {'at': instant.isoformat(), 'assumed': assumed} if instant else None
 
 
-def history_review(state, names, dates):
+def unlinked_history(state, dates, known_jobs):
     links = state.get('employer_links', [])
-    known_jobs = {listing['id']: listing for listing in state['jobs']}
     linked = {link['id'] for link in links}
     historical = {link['id'] for link in state.get('company_history_links', [])}
-    return [
-        {'job_id': job_id, 'title': known_jobs[job_id]['title'], 'reason': 'Confirm the employer'}
-        for job_id in dates if job_id in known_jobs and job_id not in linked
-        and name_key(known_jobs[job_id]['employer']) in names
-    ] + [
-        {'title': app['title'], 'reason': 'Verify the employer for this submitted application'}
-        for app in state['applications'] if app.get('job_id') not in known_jobs
-        and app.get('job_id') in dates and app.get('job_id') not in linked
-        and name_key(app.get('employer', '')) in names
-    ] + [
-        {'history_id': history_id(record), 'title': record.get('title') or record.get('employer'),
-         'date': record.get('sentAt'), 'reason': 'Link the historical submission to a listing'}
-        for record in state.get('historical_decisions', [])
-        if name_key(record.get('status', '')) in SUBMITTED and name_key(record.get('employer', '')) in names
-        and history_id(record) not in historical
-    ]
+    for job_id in dates:
+        if job_id in known_jobs and job_id not in linked:
+            job = known_jobs[job_id]
+            yield name_key(job['employer']), {
+                'job_id': job_id, 'title': job['title'], 'reason': 'Confirm the employer'}
+    for app in state['applications']:
+        job_id = app.get('job_id')
+        if job_id not in known_jobs and job_id in dates and job_id not in linked:
+            yield name_key(app.get('employer', '')), {
+                'title': app['title'], 'reason': 'Verify the employer for this submitted application'}
+    for record in state.get('historical_decisions', []):
+        if name_key(record.get('status', '')) in SUBMITTED and (key := history_id(record)) not in historical:
+            yield name_key(record.get('employer', '')), {
+                'history_id': key, 'title': record.get('title') or record.get('employer'),
+                'date': record.get('sentAt'), 'reason': 'Link the historical submission to a listing'}
 
 
-def calculate_round(state, employer, dates, zone, months, holds):
-    employer_id = employer['id']
-    links = [link for link in state.get('employer_links', []) if link['employer_id'] == employer_id]
+def history_review(state, names, dates):
     jobs = {job['id']: job for job in state['jobs']}
+    return [item for name, item in unlinked_history(state, dates, jobs) if name in names]
+
+
+def calculate_round(state, employer, dates, zone, months, holds, *, links, jobs, unresolved):
+    employer_id = employer['id']
     dates_by_vacancy = {}
     trusted_dates = {}
     for link in links:
@@ -222,8 +223,6 @@ def calculate_round(state, employer, dates, zone, months, holds):
             job = jobs.get(job_id)
             if not job or not employer_evidence_conflict(job, employer):
                 trusted_dates.setdefault(link['vacancy_id'], []).extend(candidates)
-    names = {name_key(name) for name in [employer['name'], *employer['aliases']]}
-    unresolved = history_review(state, names, dates)
     occurrences = {vacancy: submission_occurrence(candidates, zone)
                    for vacancy, candidates in dates_by_vacancy.items()}
     unknown = {vacancy for vacancy, (instant, _) in occurrences.items() if not instant}
@@ -297,8 +296,19 @@ def round_evidence(state, zone):
     dates = submission_dates(state)
     holds = active_holds(state)
     months = state.get('company_cooldown_months', DEFAULT_COOLDOWN_MONTHS)
-    return {employer['id']: calculate_round(state, employer, dates, zone, months, holds)
-            for employer in employers}
+    jobs = {job['id']: job for job in state['jobs']}
+    links = {}
+    for link in state.get('employer_links', []):
+        links.setdefault(link['employer_id'], []).append(link)
+    history = list(unlinked_history(state, dates, jobs))
+    result = {}
+    for employer in employers:
+        names = {name_key(name) for name in [employer['name'], *employer['aliases']]}
+        result[employer['id']] = calculate_round(
+            state, employer, dates, zone, months, holds, jobs=jobs, links=links.get(employer['id'], []),
+            unresolved=[item.copy() for name, item in history if name in names],
+        )
+    return result
 
 
 def update_rounds(state, zone):
@@ -408,9 +418,17 @@ class ApplicationSlots:
             for attempt in self.state.get('submission_attempts', []):
                 if attempt['status'] in HELD:
                     held.setdefault(attempt['binding']['job_id'], set()).add(attempt['id'])
+            submitted = set(submission_dates(self.state))
+            active = {}
+            for group in groups.values():
+                if len(group) > 1:
+                    candidates = [other for other in group if other in submitted or other in held]
+                    if candidates:
+                        for job_id in group:
+                            active[job_id] = candidates
             self.postings = {
                 'groups': {job_id: group for group in groups.values() if len(group) > 1 for job_id in group},
-                'submitted': set(submission_dates(self.state)), 'held': held,
+                'active': active, 'submitted': submitted, 'held': held,
             }
         return self.postings
 
@@ -427,7 +445,11 @@ class ApplicationSlots:
     def equivalent_blocker(self, job_id, attempt_id=None, *, for_pending=False):
         """An earlier application found through the posting address rather than a vacancy link."""
         index = self.posting_index()
-        matched = [other for other, basis in self.equivalents(job_id).items() if basis == 'url']
+        if job_id not in index['active']:
+            return None
+        vacancy = self.vacancy(job_id)
+        matched = [other for other in index['active'][job_id]
+                   if other != job_id and (not vacancy or vacancy != self.vacancy(other))]
         if any(other in index['submitted'] for other in matched):
             return EQUIVALENT_SUBMITTED
         if not for_pending and any(index['held'].get(other, set()) - {attempt_id} for other in matched):
@@ -921,12 +943,80 @@ def accepted_board_names(source, employer):
     return {name_key(value) for value in (employer['name'], *employer['aliases'], source['board'])}
 
 
+def repair_greenhouse_links(state, source, *, refreshed=None):
+    """Split legacy placeholder groups using verified board evidence only.
+
+    Old imports may only have posting IDs. On refresh, upgrade these provisional
+    links together when the board supplies a common opening ID.
+    """
+    from .sources import greenhouse_requisition
+
+    owner = source_employer(state, source['id'])
+    if not owner or source['kind'] != 'greenhouse':
+        raise ValueError('Choose a verified Greenhouse board')
+    prefix = f"greenhouse:{source['board']}:"
+    jobs = {job['id']: job for job in state['jobs']}
+    links = state.get('employer_links', [])
+    changes = {}
+    for link in links:
+        key = link.get('requisition', '')
+        if link['employer_id'] != owner or not key.startswith(prefix):
+            continue
+        legacy = not greenhouse_requisition(key[len(prefix):])
+        if not legacy and not link.get('provisional_opening'):
+            continue
+        job = jobs[link['id']]
+        opening = greenhouse_requisition(job.get('vacancy_requisition'))
+        if not legacy and (not opening or (refreshed is not None and job['id'] not in refreshed)):
+            continue
+        proof = link.get('provenance', {})
+        posting = job.get('source_requisition', '')
+        if (link.get('user_confirmed') or proof.get('source') != 'verified-employer-board'
+                or proof.get('source_id') != source['id'] or proof.get('source_requisition') != posting
+                or job.get('source') != prefix[:-1] or not posting.startswith(prefix)
+                or not posting[len(prefix):].isdigit()):
+            raise ValueError('Review the existing employer link before changing its vacancy')
+        changes[link['id']] = (link, job, opening, prefix + opening if opening else posting)
+    if not changes:
+        return 0
+    affected = {link['vacancy_id'] for link, _, _, _ in changes.values()}
+    protected = set(submission_dates(state))
+    protected.update(a['binding']['job_id'] for a in state.get('submission_attempts', []) if a['status'] in HELD)
+    existing = {}
+    for link in links:
+        if link['employer_id'] != owner:
+            continue
+        if link['vacancy_id'] in affected and link['id'] not in changes:
+            raise ValueError('Reconcile submitted, reserved or manually linked vacancies before regrouping')
+        if link['id'] not in changes and link.get('requisition'):
+            existing[link['requisition']] = link['vacancy_id']
+    for link, job, _, key in changes.values():
+        if job['id'] in protected:
+            # Only enrich a provisional posting if its binding can stay exactly as it was.
+            if not link.get('provisional_opening') or existing.get(key, link['vacancy_id']) != link['vacancy_id']:
+                raise ValueError('Reconcile submitted or reserved vacancies before regrouping')
+            existing[key] = link['vacancy_id']
+    for link, job, opening, key in changes.values():
+        if key not in existing:
+            existing[key] = link['vacancy_id'] if link.get('provisional_opening') else uid()
+        link.update(requisition=key, vacancy_id=existing[key])
+        if opening:
+            link.pop('provisional_opening', None)
+            job['vacancy_requisition'] = opening
+        else:
+            link['provisional_opening'] = True
+            job.pop('vacancy_requisition', None)
+    return len(changes)
+
+
 def link_source_jobs(state, source, jobs, zone):
     from .job_feeds import EMPLOYER_BOARDS
 
     employer_id = source_employer(state, source['id'])
     if not employer_id or source['kind'] not in EMPLOYER_BOARDS:
         return
+    if source['kind'] == 'greenhouse':
+        repair_greenhouse_links(state, source, refreshed={job['id'] for job in jobs})
     employer = by_id(state['employers'], employer_id)
     accepted_names = accepted_board_names(source, employer)
     source_key = f"{source['kind']}:{source['board']}"

@@ -40,8 +40,12 @@ export class ApiClient {
     return this.previewTransport?.fileUrl(id, name, history);
   }
 
-  private async request(action: string, data?: RequestData) {
+  private async request(action: string, data?: RequestData, known?: string) {
     const headers = new Headers();
+    if (!this.hosted && !this.preview && (action === "state" || action === "rank")) {
+      headers.set("X-Workspace-View", "overview");
+      if (known) headers.set("X-Workspace-Version", known);
+    }
     if (this.auth)
       headers.set("Authorization", `Bearer ${await this.auth.access()}`);
     if (data !== undefined) {
@@ -68,11 +72,19 @@ export class ApiClient {
     return response;
   }
 
-  async state(): Promise<StateResponse> {
+  state(): Promise<StateResponse>;
+  state(known: string | undefined): Promise<StateResponse | undefined>;
+  async state(known?: string) {
     const generation = this.generation;
-    const result = (await (
-      await this.request("state")
-    ).json()) as StateResponse;
+    const response = await this.request("state", undefined, known);
+    if (generation !== this.generation) throw new WorkspaceChangedError();
+    if (known && response.status === 204) return;
+    const result = (await response.json()) as StateResponse;
+    const version = response.headers.get("X-Workspace-Version");
+    if (version) {
+      result.version = version;
+      result.token = response.headers.get("X-Workspace-Token") || result.token;
+    }
     if (!result.state?._workspace || !Array.isArray(result.state.applications))
       throw new Error("Invalid workspace response. Please reload.");
     if (generation !== this.generation) throw new WorkspaceChangedError();

@@ -7,7 +7,7 @@ import type { Fact, Job } from "@/lib/models";
 import type { RequirementEvidence } from "./discovery";
 import "./opportunity-career-evidence.css";
 
-type SaveEvidence = (requirement: string, details: string) => Promise<void>;
+type SaveEvidence = (requirement: string, details: string, jobOnly?: boolean) => Promise<void>;
 
 function EvidenceFacts({ facts }: { facts: Fact[] }) {
   return (
@@ -94,6 +94,19 @@ function RequirementRow({
         {onAddEvidence && (
           <>
             <div className="discover-evidence-actions">
+              {!confirmed && !editing && (
+                <Action
+                  className="secondary"
+                  aria-label={`Confirm for this job only: ${requirement}`}
+                  run={async (button) => {
+                    await onAddEvidence(requirement, "", true);
+                    if (document.activeElement === button || document.activeElement === document.body)
+                      add.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  Confirm for this job only
+                </Action>
+              )}
               {!hasCareerEvidence && !editing && (
                 <Action
                   aria-label={

@@ -3,8 +3,12 @@ from . import matching
 
 
 def summarize(job, facts):
-    result = matching.match(job, {}, matching.available(facts))
-    evidence = next((f for f in matching.available(facts) if f['id'] in result['fact_ids']), None)
+    return describe(job, matching.available(facts), matching.match(job, {}, facts))
+
+
+def describe(job, confirmed, result):
+    related = set(result['fact_ids'])
+    evidence = next((f for f in confirmed if f['id'] in related), None)
     role = job.get('title') or 'This role'
     if evidence:
         # Quote a bounded excerpt, rather than turn keyword overlap into a qualification claim.

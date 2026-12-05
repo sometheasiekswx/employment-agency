@@ -93,10 +93,7 @@ const expectedTitles = (source) =>
       name: "Application stage",
       exact: true,
     });
-    const pages = page.getByRole("group", {
-      name: "To apply pages",
-      exact: true,
-    });
+    const fullQueue = page.getByRole("button", { name: "Show full queue" });
     const card = (title) =>
       page.locator(".discover-card").filter({
         has: page.getByRole("heading", { name: title, exact: true }),
@@ -134,7 +131,7 @@ const expectedTitles = (source) =>
         );
       }
       assert.equal(await stages.count(), 0);
-      assert.equal(await pages.count(), 0);
+      assert.equal(await fullQueue.count(), 0);
     };
     const enterSearch = async () => {
       await search.fill("aTlAs");
@@ -155,13 +152,12 @@ const expectedTitles = (source) =>
     };
 
     await page.goto(base + "/discover/?view=to-apply");
-    const nextPage = pages.getByRole("button", {
-      name: "Next page",
-      exact: true,
-    });
-    await nextPage.click();
-    await page.waitForURL((url) => url.searchParams.get("offset") === "50");
-    await pages.getByText("51–53 of 53", { exact: true }).waitFor();
+    await page.locator(".discover-result-count").filter({ hasText: "53 roles" }).waitFor();
+    assert.equal(await page.locator(".result-pages").count(), 0);
+    // An old shared link still opens its batch. Searching spans the whole queue.
+    await page.goto(base + "/discover/?view=to-apply&offset=50");
+    await fullQueue.waitFor();
+    await page.locator(".discover-result-count").filter({ hasText: "3 roles" }).waitFor();
     assert.ok(
       expectedTitles("To apply").length >
         (await page.getByRole("heading", { name: /^Atlas / }).count()),
@@ -248,8 +244,11 @@ const expectedTitles = (source) =>
     assert.equal(await search.inputValue(), "Atlas");
     await opener(removed.title).and(page.locator(":focus")).waitFor();
     await clearSearch();
-    await pages.waitFor();
+    await fullQueue.waitFor();
     assert.equal(new URL(page.url()).searchParams.get("offset"), "50");
+    await fullQueue.click();
+    await page.locator(".discover-result-count").filter({ hasText: "53 roles" }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.has("offset"), false);
 
     await page.goto(
       base + `/discover/?view=to-apply&employer=${scoped.company.id}`,
@@ -338,7 +337,7 @@ const expectedTitles = (source) =>
     );
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: search spans the paginated and employer-scoped To apply queues, Submitted and Removed. Counts, source labels, archived versions, inspector Back/focus, clear, live typing, restore and 320/1440px layouts passed.",
+      "PASS: search spans the scrolling queue, earlier batch links, employer filters, Submitted and Removed. Counts, labels, archived versions, inspector Back/focus, typing, restore and 320/1440px passed.",
     );
   } finally {
     await browser.close();

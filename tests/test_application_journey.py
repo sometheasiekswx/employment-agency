@@ -329,6 +329,34 @@ class ApplicationJourney(unittest.TestCase):
         self.assertEqual(packages.path_for(self.w.path, app, 'resume.pdf').read_bytes(), body)
         self.assertEqual(self.s.action('company-submission-status', {'job_id': self.job['id']}), [result])
 
+    def test_unlink_wrong_attachment_preserves_submission_and_reserved_version(self):
+        self.map()
+        app = self.draft()
+        attempt = self.start(app)
+        args = {'id': attempt['id'], 'application_id': app['id'], 'confirmed': True,
+                'reason': 'The outgoing attachment differed from the reserved PDF.'}
+        action = 'company-submission-unlink-documents'
+        with self.assertRaises(ValueError):
+            self.s.action(action, args)
+        receipt = self.report(attempt, documents_used=True)
+        original = self.w.read()['applications']
+        for invalid in ({'confirmed': False}, {'reason': '  '}, {'application_id': 'another'}):
+            with self.assertRaises(ValueError):
+                self.s.action(action, {**args, **invalid})
+        result = self.s.action(action, args)
+        self.assertIsNone(result['document_application_id'])
+        self.assertEqual(result['document_correction']['previous_document_application_id'], app['id'])
+        for key in ('status', 'receipt', 'binding', 'occurred_at'):
+            self.assertEqual(result[key], receipt[key])
+        self.assertEqual(self.w.read()['applications'], original)
+        self.assertEqual(self.s.action(action, args), result)
+        self.assertEqual(self.context(app=app)['documents'], [])
+        self.assertEqual(self.context()['allowance']['remaining'], 1)
+        self.assertEqual(self.s.state()['applications'][0]['document_correction'], result['document_correction'])
+        self.assertIsNone(self.s.action('application-queue', {'stage': 'submitted'})['rows'][0]['application_id'])
+        with self.assertRaises(ValueError):
+            self.start(app)
+
     def test_self_apply_records_unknown_document_association_and_verified_not_sent(self):
         self.map()
         app = self.draft()

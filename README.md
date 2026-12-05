@@ -182,8 +182,9 @@ My private career workspace is: /absolute/path/to/my-private-workspace
 Check existing facts, profiles and decisions before making changes.
 Before each job search or follow-up, run the local company-avoid lookup in docs/agents.md.
 Research five eligible hiring companies in my chosen locations. Prioritize employers
-where I have never applied. Check each accessible official careers source and include
-every eligible role, ranked by company, with source URLs, checked dates and unknowns.
+where I have never applied. Check each accessible official careers source. For each
+company, include every role that fits my profile, or the 10 best across varied role
+types when more fit, with source URLs, checked dates, unknowns and the omitted count.
 Check each hiring employer with company-research-check before its targeted fetch.
 Read the running app's /api/research-workflow guide (or action research-workflow).
 Start company-research-start for the selected workspace and profile; pass its

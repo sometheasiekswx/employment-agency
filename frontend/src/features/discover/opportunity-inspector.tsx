@@ -1,5 +1,7 @@
 "use client";
 
+import { JobDescription } from "@/features/search/job-description";
+
 import Link from "next/link";
 import {
   useCallback,
@@ -160,7 +162,7 @@ interface InspectorProps {
   rankingCurrent: boolean;
   assessmentAvailable?: boolean;
   hasListingRecord?: boolean;
-  onAddEvidence?: (requirement: string, details: string) => Promise<void>;
+  onAddEvidence?: (requirement: string, details: string, jobOnly?: boolean) => Promise<void>;
   saving: boolean;
   saveError: string;
   preview?: boolean;
@@ -445,6 +447,10 @@ export function OpportunityInspector({
     else if (mobile && (previous.jobId !== job.id || previous.panel !== panel))
       snapSheet(false, false);
     resetReading();
+    // A disabled or replaced Apply later button can leave focus on body
+    // after advancing. Keep Escape and keyboard navigation in this dialog.
+    if (previous.jobId !== job.id && document.activeElement === document.body)
+      title.current?.focus({ preventScroll: true });
     if (
       previous.jobId === job.id &&
       previous.panel === "overview" &&
@@ -862,10 +868,12 @@ export function OpportunityInspector({
                 </div>
               </dl>
             </section>
-            {job.description && (
+            {(job.description || job.description_sha256) && (
               <section className="discover-evidence-section">
                 <h3>About the opportunity</h3>
-                <p className="discover-job-description">{job.description}</p>
+                <JobDescription job={job}>
+                  {(text) => <p className="discover-job-description">{text}</p>}
+                </JobDescription>
               </section>
             )}
             {submitted && (
@@ -873,7 +881,9 @@ export function OpportunityInspector({
                 <ShieldCheck size={17} />
                 {preview
                   ? "No application was sent."
-                  : "The recorded submission keeps its exact document snapshot."}
+                  : application?.document_correction
+                    ? "The application was submitted. These reserved files were not sent."
+                    : "The recorded submission keeps its exact document snapshot."}
               </p>
             )}
             {historicalSubmission && (

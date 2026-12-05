@@ -211,7 +211,7 @@ class Service:
         self.source_cache = ResponseCache()
         self.agent_execution = None
 
-    def state(self):
+    def state(self, *, check_files=True, application_details=True):
         with self.w.lock:
             state = self.w.read()
             snapshot = self.w.database.summary() if self.w.database else None
@@ -280,7 +280,11 @@ class Service:
             state['_workspace']['company_cooldown_months'] = state.get(
                 'company_cooldown_months', companies.DEFAULT_COOLDOWN_MONTHS)
             state['application_queue'] = queue
-            state.pop('submission_attempts', None)
+            from .application_queue import unsent_versions
+            unsent = unsent_versions(state.pop('submission_attempts', []))
+            for app in state['applications']:
+                if app['id'] in unsent:
+                    app['document_correction'] = unsent[app['id']]
             for job in state['jobs']:
                 link = employer_links.get(job['id'])
                 employer = employers_by_id.get(link['employer_id']) if link else None
@@ -313,22 +317,34 @@ class Service:
                     job['submission_time'] = companies.submission_time(
                         [submitted_on] if submitted_on else submitted_dates[job['id']], zone,
                     )
-        state['_master'] = master.status(self.w)
+        state['_master'] = master.status(self.w, baseline=state.get('master', {}))
+        if not application_details:
+            return state
         jobs = {job['id']: job for job in state['jobs']}
+        index = matching.FactIndex(state['facts'])
+        assessments = {}
         for app in state['applications']:
             job = jobs.get(app['job_id'], {})
             if snapshot and app['status'] == 'submitted':
                 link = employer_links.get(app['job_id'])
                 actual = (link or {}).get('submitted_on') or companies.application_occurrence(app)
                 app['submission_time'] = companies.submission_time([actual], zone)
-            app['fit_summary'] = summaries.summarize(job, state['facts'])
-            assessment = matching.match(job, {}, state['facts'])
-            app['warnings'] = assessment['hard_conflicts'] + assessment['unknowns']
-            if app.get('folder'):
-                app['file_changes'] = packages.changed(self.w.path, app)
-            if (state['_workspace']['require_tailored_cover_letter'] and app['status'] in ('draft', 'reviewed')
-                    and packages.letter_needs_revision(self.w.path, app)):
-                app['warnings'].insert(0, cover_letters.REVISION_NEEDED)
+            if app['job_id'] not in assessments:
+                assessment = matching.match(job, {}, index)
+                assessments[app['job_id']] = (
+                    summaries.describe(job, index.confirmed, assessment),
+                    assessment['hard_conflicts'] + assessment['unknowns'],
+                )
+            app['fit_summary'], warnings = assessments[app['job_id']]
+            app['warnings'] = list(warnings)
+            if not check_files and app.get('folder'):
+                app['file_check_required'] = True
+            else:
+                review = self.check_application_files(app, state['_workspace'])
+                if app.get('folder'):
+                    app['file_changes'] = review['file_changes']
+                if review['letter_warning']:
+                    app['warnings'].insert(0, review['letter_warning'])
             if app['status'] == 'submitted' and not corrected_submission(app, state):
                 if not app.get('folder') or not app.get('manifest_hash'):
                     app['submission_correction_blocked'] = 'This historical record has no verified canonical version to recover.'
@@ -342,6 +358,35 @@ class Service:
                     except ValueError as exc:
                         app['submission_correction_blocked'] = str(exc)
         return state
+
+    def check_application_files(self, app, config):
+        revision = (config['require_tailored_cover_letter'] and app['status'] in ('draft', 'reviewed')
+                    and packages.letter_needs_revision(self.w.path, app))
+        return {'file_changes': packages.changed(self.w.path, app) if app.get('folder') else [],
+                'letter_warning': cover_letters.REVISION_NEEDED if revision else ''}
+
+    def rank(self, profile_id, *, overview=False):
+        # Document preparation requires the exact ordered fact shortlist.
+        # The overview needs its length and already includes employer logos.
+        state = self.w.read()
+        submitted = submitted_job_ids(state)
+        if self.w.database:
+            submitted.update(companies.submission_dates(state))
+        jobs = self.discoverable_jobs(state)
+        for job in jobs:
+            if job['id'] in submitted:
+                job['prior_application'] = 'submitted'
+        rows = matching.ranked(jobs, find(state["profiles"], profile_id), state["facts"], overview=overview)
+        if self.w.database and not overview:
+            from . import company_logos
+
+            employers = {row['id']: row for row in state.get('employers', [])}
+            linked = {row['id']: employers.get(row['employer_id']) for row in state.get('employer_links', [])}
+            for job in jobs:
+                employer = linked.get(job['id'])
+                job['hiring_employer_verified'] = bool(employer and not companies.employer_evidence_conflict(job, employer))
+            company_logos.decorate_jobs(self.w.path, state, jobs)
+        return rows
 
     def action(self, action, a):
         if not isinstance(a, dict):
@@ -642,8 +687,10 @@ class Service:
                 raise ValueError("Unknown template")
             with self.w.edit() as s:
                 if a.get("id"):
-                    s["profiles"].remove(find(s["profiles"], a["id"]))
-                s["profiles"].append(p)
+                    old = find(s["profiles"], a["id"])
+                    s["profiles"][s["profiles"].index(old)] = p
+                else:
+                    s["profiles"].append(p)
             return p
         if action == "job":
             return self.add_job(a)
@@ -693,28 +740,7 @@ class Service:
         if action == "discover":
             return self.refresh(a["id"])
         if action == "rank":
-            # Matching needs records, not document integrity or delivery checks.
-            s = self.w.read()
-            submitted = submitted_job_ids(s)
-            linked_employers = {}
-            if self.w.database:
-                submitted.update(companies.submission_dates(s))
-                employers = {row['id']: row for row in s.get('employers', [])}
-                linked_employers = {row['id']: employers.get(row['employer_id']) for row in s.get('employer_links', [])}
-            for job in s['jobs']:
-                if job['id'] in submitted:
-                    job['prior_application'] = 'submitted'
-                if self.w.database:
-                    employer = linked_employers.get(job['id'])
-                    job['hiring_employer_verified'] = bool(employer and not companies.employer_evidence_conflict(job, employer))
-            rows = matching.ranked(
-                self.discoverable_jobs(s), find(s["profiles"], a["profile_id"]), s["facts"]
-            )
-            if self.w.database:
-                from . import company_logos
-
-                company_logos.decorate_jobs(self.w.path, s, (row['job'] for row in rows))
-            return rows
+            return self.rank(a["profile_id"])
         if action == "consent":
             provider = a["provider"]
             if provider not in ("agent", "openai"):
@@ -736,12 +762,12 @@ class Service:
                     }
             return {"granted": bool(a.get("grant"))}
         if action == "handoff":
-            s = self.state()
+            s = self.state(application_details=False)
             providers.require_consent(s, "agent")
             j = find(s["jobs"], a["job_id"])
             return providers.handoff(j, matching.available(s["facts"]))
         if action == "local-package":
-            s = self.state()
+            s = self.state(application_details=False)
             profile = find(s["profiles"], a["profile_id"])
             job = find(s["jobs"], a["job_id"])
             facts = matching.available(s["facts"])
@@ -753,7 +779,7 @@ class Service:
                 cover_letter=a.get("cover_letter"),
             )
         if action == "agent-package":
-            s = self.state()
+            s = self.state(application_details=False)
             p = find(s["profiles"], a["profile_id"])
             j = find(s["jobs"], a["job_id"])
             facts = matching.available(s["facts"])
@@ -997,6 +1023,10 @@ class Service:
             company_logos.enrich_discovered(self.w, [link['id']])
             return link
         with self.w.edit() as state:
+            if action == 'company-repair-greenhouse':
+                if args.get('confirmed') is not True:
+                    raise ValueError('Confirm repair of the board vacancy links')
+                return {'repaired': companies.repair_greenhouse_links(state, find(state['sources'], args['source_id']))}
             if action == 'company-cooldown-settings':
                 months = args.get('months')
                 if type(months) is not int or not 1 <= months <= 24:
@@ -1523,7 +1553,7 @@ class Service:
         with self.worker_lock:
             if self.worker and self.worker.is_alive():
                 raise ValueError("Another run is active")
-        s = self.state()
+        s = self.state(application_details=False)
         p = find(s["profiles"], a["profile_id"])
         count = int(a.get("count", 5))
         if not 1 <= count <= 20:

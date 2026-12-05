@@ -1,16 +1,17 @@
 "use client";
 
-import { startTransition, useEffect, useOptimistic, useState } from "react";
+import { startTransition, useEffect, useMemo, useOptimistic, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { FileText, FolderClock, MapPin, ShieldCheck } from "lucide-react";
 import { ContextHelp } from "@/components/context-help";
 import { Action, Field, Select } from "@/components/controls";
+import { pageIndex, pageSize, ResultPages } from "@/components/result-pages";
 import { useWorkspace } from "@/components/workspace-provider";
 import { applicationHref, errorMessage } from "@/lib/format";
 import type { Application, HistoryVersion } from "@/lib/models";
 import { FileLink } from "@/features/applications/file-link";
-import { historyVersionLabel } from "@/features/applications/version-labels";
+import { labelHistory } from "@/features/applications/version-labels";
 
 export function HistoryPage() {
   const { state, client, run } = useWorkspace();
@@ -28,6 +29,7 @@ export function HistoryPage() {
   const cleared = new URLSearchParams(filters);
   cleared.delete("role");
   cleared.delete("employer");
+  cleared.delete("page");
   const clearHref = `/history/${cleared.size ? `?${cleared}` : ""}`;
   const [versions, setVersions] = useState<HistoryVersion[]>();
   const [error, setError] = useState("");
@@ -36,8 +38,9 @@ export function HistoryPage() {
     versionId: string;
     application: Application;
   }>();
-  const updateFilter = (name: "q" | "location", value: string) => {
+  const updateFilter = (name: "q" | "location" | "page", value: string) => {
     const next = new URLSearchParams(filters);
+    if (name !== "page") next.delete("page");
     if (value) next.set(name, value);
     else next.delete(name);
     startTransition(() => {
@@ -65,6 +68,21 @@ export function HistoryPage() {
       alive = false;
     };
   }, [client, attempt, sqlite, historyRole, historyEmployer]);
+  const labelledVersions = useMemo(() => {
+    if (!versions?.length) return [];
+    // Keep the server's city and employer order, newest version first per role,
+    // even when a role continues on the following page.
+    const roles = new Map<string, HistoryVersion[]>();
+    for (const version of versions) {
+      const key = JSON.stringify([version.city, version.company, version.job]);
+      if (!roles.has(key)) roles.set(key, []);
+      roles.get(key)!.push(version);
+    }
+    const ordered = [...roles.values()].flatMap((group) =>
+      group.sort((a, b) => b.generated_at.localeCompare(a.generated_at)),
+    );
+    return labelHistory(ordered, state.applications, state._workspace.timezone, client.preview);
+  }, [versions, state.applications, state._workspace.timezone, client.preview]);
   if (error)
     return (
       <section className="history-page secondary-panel">
@@ -85,15 +103,6 @@ export function HistoryPage() {
         <p role="status">Loading application history…</p>
       </div>
     );
-  const labelledVersions = versions.map((version) => ({
-    ...version,
-    display: historyVersionLabel(
-      version,
-      state.applications,
-      state._workspace.timezone,
-      client.preview,
-    ),
-  }));
   const scopedVersions = labelledVersions.filter(
     (version) =>
       (!role || version.job === role) &&
@@ -119,7 +128,10 @@ export function HistoryPage() {
           ...version.display.records.map((record) => record.label),
         ].some((value) => value.toLocaleLowerCase().includes(search))),
   );
-  const cities = Array.from(new Set(filteredVersions.map((item) => item.city)));
+  const pageCount = Math.ceil(filteredVersions.length / pageSize);
+  const index = pageIndex(Number(filters.get("page")) - 1, pageCount);
+  const shown = filteredVersions.slice(index * pageSize, (index + 1) * pageSize);
+  const cities = Array.from(new Set(shown.map((item) => item.city)));
   return (
     <div className="history-page secondary-page">
       {scoped && (
@@ -169,10 +181,14 @@ export function HistoryPage() {
               ...allCities.map((city) => [city, city] as const),
             ]}
           />
-          <span className="history-result-count" role="status">
-            {filteredVersions.length}{" "}
-            {filteredVersions.length === 1 ? "version" : "versions"}
-          </span>
+          <div className="history-counter">
+            <span className="history-result-count" role="status">
+              {filteredVersions.length}{" "}
+              {filteredVersions.length === 1 ? "version" : "versions"}
+            </span>
+            <ResultPages label="History pages" index={index} count={pageCount}
+              onChange={(i) => updateFilter("page", i ? String(i + 1) : "")} />
+          </div>
         </div>
       )}
       {!versions.length && (
@@ -204,12 +220,12 @@ export function HistoryPage() {
           </div>
           {Array.from(
             new Set(
-              filteredVersions
+              shown
                 .filter((item) => item.city === city)
                 .map((item) => item.company),
             ),
           ).map((company) => {
-            const items = filteredVersions.filter(
+            const items = shown.filter(
               (item) => item.city === city && item.company === company,
             );
             return (
@@ -226,9 +242,6 @@ export function HistoryPage() {
                       <h3>{job}</h3>
                       {items
                         .filter((item) => item.job === job)
-                        .sort((a, b) =>
-                          b.generated_at.localeCompare(a.generated_at),
-                        )
                         .map((version) => (
                           <details className="history-version" key={version.id}>
                             <summary>

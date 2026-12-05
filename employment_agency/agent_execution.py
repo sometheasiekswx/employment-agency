@@ -124,17 +124,40 @@ class AgentExecution:
                 telegram = {'available': False, 'reason': 'Verify the Telegram sender in the app’s signed-in user session.'}
         return {'website': self.website.readiness(), 'telegram': telegram, 'email': email}
 
+    def polling_records(self, args, sections):
+        """Read only the selected listing rows and the sections needed for display."""
+        ids = args.get('job_ids')
+        with self.w.lock:
+            db = self.w.database
+            if db.fields().get('workspace_id') != self.w.workspace_id:
+                raise ValueError('Workspace identity changed on disk. Reopen the workspace.')
+            state = {'jobs': []}
+            # selected_jobs still validates the selection, including unknown IDs.
+            if isinstance(ids, list) and len(ids) <= context.CONTEXT_BATCH_LIMIT:
+                for job_id in ids:
+                    if isinstance(job_id, str) and job_id:
+                        state['jobs'].append(db.record('jobs', job_id))
+            for section in sections:
+                state[section] = db.collection(section)
+            return state
+
     def capabilities(self, args):
         if not self.w.database or settings(self.w.path).get('demo'):
             reason = 'Connected application runs require this app’s local SQLite workspace.'
             unavailable = {'available': False, 'reason': reason}
             return {**unavailable, 'runtime': unavailable, 'channels': dict.fromkeys(context.CHANNELS, unavailable)}
-        runtime, channels = self.runtime.readiness(), self.channels()
-        available = runtime['available'] and any(channel['available'] for channel in channels.values())
+        channels = self.channels()
+        connected = any(channel['available'] for channel in channels.values())
+        # A role poll needs no subprocess when no delivery channel exists.
+        # The unscoped capability check can still diagnose the runtime itself.
+        runtime = (self.runtime.readiness() if connected or 'job_ids' not in args else
+                   {'available': False, 'checked': False, 'reason': 'No connected application channel is available.'})
+        available = runtime['available'] and connected
         result = {'available': available, 'reason': runtime['reason'] or ('' if available else
                   'No connected application channel is available.'), 'runtime': runtime, 'channels': channels}
         if 'job_ids' in args:
-            state = self.w.read()
+            sections = ('employer_links', 'employers', 'application_destinations') if available else ()
+            state = self.polling_records(args, sections)
             roles = []
             for job in context.selected_jobs(state, args):
                 destinations = context.destinations(state, job)
@@ -200,7 +223,7 @@ class AgentExecution:
             raise ValueError('Connected application runs require this app’s local SQLite workspace')
         with self.changed:
             if operation == 'agent-application-status':
-                return self.status(self.w.read(), args)
+                return self.status(self.polling_records(args, ('agent_runs', 'submission_attempts')), args)
             if operation == 'agent-application-start':
                 return self.start(args)
             if operation == 'agent-application-resolve':

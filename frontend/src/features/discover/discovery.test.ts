@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { Fact, Job, RankedJob } from "@/lib/models";
 import {
   advertisedSalary,
+  companySections,
+  companyShortlist,
   filterOpportunities,
   groupOpportunities,
   remainingEvidenceGaps,
   requirementEvidence,
+  searchOpportunities,
 } from "./discovery";
 
 const fact = (id: string, extra: Partial<Fact> = {}): Fact => ({
@@ -36,6 +39,39 @@ const row = (
     preferences: [],
     salary_expectation: {},
   },
+});
+
+it("keeps shortlists intact and splits long historical queues into unique sections without loss", () => {
+  const groups = [2, 3, 21, 1].map((size, i) => ({
+    id: String(i), roles: Array.from({ length: size }, (_, j) => row(`${i}.${j}`, "Toronto")),
+  }));
+  const sections = companySections(groups);
+  expect(sections.map((section) => section.roles.length)).toEqual([2, 3, 10, 10, 1, 1]);
+  expect(sections[3]).toMatchObject({ start: 10, total: 21, id: "2" });
+  expect(new Set(sections.map(({ key }) => key)).size).toEqual(sections.length);
+  expect(sections.flatMap((g) => g.roles)).toEqual(groups.flatMap((g) => g.roles));
+});
+
+it("limits the entire company, sharing slots across cities and reserving a slot for a deep link", () => {
+  const roles = Array.from({ length: 64 }, (_, i) => row(String(i), i % 2 ? "Berlin" : "Toronto"));
+  const picksFirst = [roles[61], roles[40], ...roles.filter((_, i) => i !== 40 && i !== 61)];
+  const shown = companyShortlist(picksFirst, "63");
+  expect(shown.map(({ job }) => job.id)).toEqual(["61", "40", "0", "1", "2", "3", "4", "5", "6", "63"]);
+  expect(picksFirst).toHaveLength(64);
+  expect(companyShortlist(picksFirst, "")).toHaveLength(10);
+});
+
+it("caps Jobs after matching the query and keeps saved, submitted and removed records accessible", () => {
+  const jobs = Array.from({ length: 25 }, (_, i) => ({
+    ...job, id: String(i), title: `Engineer ${i}`,
+    employer: i % 2 ? "Fictional  STUDIO" : job.employer,
+  }));
+  const candidates = { jobs, "to-apply": jobs, applications: jobs, removed: jobs };
+  const all = searchOpportunities("engineer", candidates, "24");
+  expect(all.counts).toEqual({ jobs: 10, all: 25, "to-apply": 25, applications: 25, removed: 25 });
+  expect(all.matches.get("24")?.sources).toContain("jobs");
+  expect(all.matches.get("23")?.sources).not.toContain("jobs");
+  expect(searchOpportunities("engineer 23", candidates).counts.jobs).toBe(1);
 });
 
 it("only exposes confirmed, active and conflict-free fact IDs as evidence", () => {

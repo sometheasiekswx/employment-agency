@@ -82,8 +82,11 @@ def changed(root, app):
     try:
         folder = inside(root, app['folder'])
         baseline = json.loads(inside(root, '.recovery/versions/' + app['manifest_hash'] + '.json').read_text())
-        result = [name for name, sha in baseline['files'].items()
-                  if not inside(folder, name).is_file() or digest(inside(folder, name).read_bytes()) != sha]
+        result = []
+        for name, sha in baseline['files'].items():
+            path = inside(folder, name)
+            if not path.is_file() or digest(path.read_bytes()) != sha:
+                result.append(name)
         if digest(inside(folder, 'version.json').read_bytes()) != app['manifest_hash']:
             result.append('version.json')
         return result
@@ -122,20 +125,36 @@ def seal(root, folder, expected_hash=None):
     return key
 
 
-def catalogue(root):
+def iter_versions(root, *, role=None, employer=None):
     root = Path(root).resolve()
-    items = {}
     base = inside(root, 'applications')
-    for p in base.rglob('version.json') if base.exists() else []:
+    for directory, children, names in os.walk(base):
+        if employer or role:
+            # Prune at the city and employer levels. Compare actual directory
+            # names so untrusted filters are never used to build paths.
+            depth = len(Path(directory).relative_to(base).parts)
+            if depth == 1 and employer:
+                children[:] = [name for name in children if name == employer]
+            if depth == 2 and role:
+                children[:] = [name for name in children if name == role]
+        if 'version.json' not in names:
+            continue
+        folder = Path(directory).relative_to(root)
+        if employer and (len(folder.parts) < 3 or folder.parts[2] != employer):
+            continue
+        if role and (len(folder.parts) < 4 or folder.parts[3] != role):
+            continue
         try:
-            rel = p.parent.relative_to(root).as_posix()
-            inside(root, rel + '/version.json')
-            data = json.loads(p.read_text())
+            rel = folder.as_posix()
+            data = json.loads(inside(root, rel + '/version.json').read_bytes())
             if isinstance(data, dict) and isinstance(data.get('files'), dict):
-                items[digest(rel.encode())[:24]] = (rel, data)
+                yield digest(rel.encode())[:24], (rel, data)
         except (ValueError, OSError):
             continue
-    return items
+
+
+def catalogue(root):
+    return dict(iter_versions(root))
 
 
 def restore_recovery(root, applications):

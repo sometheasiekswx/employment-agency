@@ -2,11 +2,12 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import json
 from threading import Barrier
 import unittest
 from unittest.mock import patch
 
-from employment_agency import companies
+from employment_agency import companies, sources
 from employment_agency.application_delivery import Delivery
 from employment_agency.service import Service
 from employment_agency.store import Workspace, restore
@@ -30,6 +31,43 @@ class CompanyCooldown(unittest.TestCase):
         link = self.s.action('company-map', {'job_id': self.job['id'], 'confirmed': True,
                                              'source_id': self.source['id'], 'requisition': 'first'})
         self.employer = link['employer_id']
+
+    def test_placeholder_requisitions_and_legacy_repair(self):
+        postings = [{'title': 'Role', 'content': 'Fixture description', 'absolute_url': f'https://jobs.example.test/{i}',
+                     'id': i, 'requisition_id': ' See Opening ID ', 'internal_job_id': opening}
+                    for i, opening in enumerate((123, 123, 456, None), 1)]
+        rows = sources.discover('greenhouse', 'fixture', fetch=lambda _: (json.dumps({'jobs': postings}), ''))
+        self.assertEqual([row['vacancy_requisition'] for row in rows], ['123', '123', '456', ''])
+        with self.w.edit() as state:
+            legacy = [self.s.add_job({**row, 'vacancy_requisition': 'See Opening ID'},
+                                     state=state, source_requisition=row['source_requisition'], discovered=True)
+                      for row in rows]
+            companies.link_source_jobs(state, self.source, legacy, self.s.workspace_zone())
+        ids = [job['id'] for job in legacy]
+        def groups():
+            links = {link['id']: link['vacancy_id'] for link in self.w.read()['employer_links']}
+            return [links[key] for key in ids]
+        self.assertEqual(len(set(groups())), 1)
+        args = {'source_id': self.source['id'], 'confirmed': True}
+        for flag in ('user_confirmed', 'submitted'):
+            state = self.w.read()
+            if flag == 'user_confirmed':
+                companies.employer_link(state, ids[0])['user_confirmed'] = True
+            else:
+                companies.by_id(state['jobs'], ids[0])['prior_application'] = 'submitted'
+            with self.assertRaises(ValueError):
+                companies.repair_greenhouse_links(state, self.source)
+        self.assertEqual(self.s.action('company-repair-greenhouse', args)['repaired'], 4)
+        self.assertEqual(len(set(groups())), 4)
+        self.assertEqual(self.s.action('company-repair-greenhouse', args)['repaired'], 0)
+        with self.w.edit() as state:
+            refreshed = [companies.by_id(state['jobs'], key) for key in ids]
+            for row, job in zip(rows, refreshed):
+                job['vacancy_requisition'] = row['vacancy_requisition']
+            companies.link_source_jobs(state, self.source, refreshed, self.s.workspace_zone())
+        first, second, third, fourth = groups()
+        self.assertEqual(first, second)
+        self.assertEqual(len({first, third, fourth}), 3)
 
     def tearDown(self):
         if self.s.delivery:

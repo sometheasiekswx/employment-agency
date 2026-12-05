@@ -16,6 +16,9 @@ workspace/
 !frontend/public/demo/files/*.docx
 !frontend/public/demo/files/*.eml
 .DS_Store
+# Local agent permissions and linked working directories.
+/.claude/settings*.json
+/.claude/worktrees/
 
 output/
 .playwright-cli/

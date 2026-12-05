@@ -192,6 +192,36 @@ def report(service, args):
             return {**saved, 'note': 'Submission needs reconciliation. ' + str(exc)}
 
 
+def unlink_documents(state, attempt, args):
+    """Correct a self-reported attachment without undoing a real submission."""
+    from .service import text
+
+    reason = text(args.get('reason', ''), 2000)
+    if not reason or args.get('confirmed') is not True:
+        raise ValueError('Confirm that the reserved files were not sent and describe the evidence')
+    if (not attempt or attempt['status'] != 'confirmed' or attempt['channel'] != 'manual'
+            or not attempt.get('self_apply_request') or attempt.get('receipt', {}).get('source') != 'user-report'
+            or attempt['application_id'] != args.get('application_id')):
+        raise ValueError('Choose the exact confirmed self-application and reserved version')
+    if previous := attempt.get('document_correction'):
+        if previous['reason'] != reason:
+            raise ValueError('The attachment correction is already recorded')
+        return attempt
+    version = companies.by_id(state['applications'], attempt['application_id'])
+    if (attempt.get('documents_used') is not True or attempt.get('document_application_id') != attempt['application_id']
+            or not version or version['status'] != 'submitted' or version['job_id'] != attempt['binding']['job_id']
+            or version['manifest_hash'] != attempt['binding']['manifest_hash']):
+        raise ValueError('No matching submitted document association to correct')
+    stamp = now()
+    # Keep the original report, binding, application, and exact files available for audit.
+    attempt['document_correction'] = {
+        'at': stamp, 'reason': reason, 'previous_documents_used': attempt['documents_used'],
+        'previous_document_application_id': attempt['document_application_id'],
+    }
+    attempt.update(documents_used=False, document_application_id=None, updated_at=stamp)
+    return attempt
+
+
 def handoff(service, action, args):
     if action == 'company-submission-continue':
         return continuation(service, args.get('id'))
@@ -214,7 +244,8 @@ def handoff(service, action, args):
         result['id'] = uid()
         result['fingerprint'] = digest(encode(result))
         return result
-    if action not in ('company-submission-reserve', 'company-submission-resolve', 'company-submission-follow-up'):
+    if action not in ('company-submission-reserve', 'company-submission-resolve', 'company-submission-follow-up',
+                      'company-submission-unlink-documents'):
         raise ValueError('Unknown submission operation')
     attempt_id = args.get('id')
     if not isinstance(attempt_id, str) or not re.fullmatch('[a-f0-9]{32}', attempt_id):
@@ -226,6 +257,8 @@ def handoff(service, action, args):
     with service.w.edit() as state:
         attempts = state.setdefault('submission_attempts', [])
         attempt = companies.by_id(attempts, attempt_id)
+        if action == 'company-submission-unlink-documents':
+            return unlink_documents(state, attempt, args)
         if action == 'company-submission-follow-up':
             from .service import text
 

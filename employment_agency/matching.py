@@ -42,19 +42,13 @@ def skill_evidence(requirements, skills):
     return evidence
 
 
+_WORDS = re.compile(r"[\w+#.]+")
+_STOP_WORDS = {"and", "the", "with", "for", "of", "in", "a", "to", "or", "at"}
+_SHORTLIST_SIZE = 16
+
+
 def tokens(text):
-    return set(re.findall(r"[\w+#.]+", text.casefold())) - {
-        "and",
-        "the",
-        "with",
-        "for",
-        "of",
-        "in",
-        "a",
-        "to",
-        "or",
-        "at",
-    }
+    return set(_WORDS.findall(text.casefold())) - _STOP_WORDS
 
 
 def available(facts):
@@ -65,7 +59,27 @@ def available(facts):
     ]
 
 
-def match(job, profile, facts):
+class FactIndex:
+    """Shared by a single batch. No private facts survive across workspace reads."""
+
+    def __init__(self, facts):
+        self.confirmed = available(facts)
+        self.tokens = [(f["id"], tokens(f["text"])) for f in self.confirmed]
+        self.skills = skills_by_key(self.confirmed)
+        self.quick_skills = {
+            f["id"] for f in self.confirmed
+            if f.get("category") in _SKILL_CATEGORIES
+            and isinstance(f.get("source"), dict)
+            and f["source"].get("name") == USER_CONFIRMED_SKILL_SOURCE
+        }
+
+
+def listing_text(job):
+    return " ".join(job.get(key, "") for key in ("title", "employer", "description")).casefold()
+
+
+def constraints(job, profile, hay=None):
+    """Check profile and listing conditions without computing lexical evidence."""
     hard = []
     if job.get("prior_application") in ("submitted", "rejected"):
         hard.append("Prior application recorded as " + job["prior_application"])
@@ -88,15 +102,11 @@ def match(job, profile, facts):
                     if field in profile.get("hard", ["roles", "locations"])
                     else preferences
                 ).append(field + " outside preferences")
-    hay = (
-        job.get("title", "")
-        + " "
-        + job.get("employer", "")
-        + " "
-        + job.get("description", "")
-    ).casefold()
-    if any(x.casefold() in hay for x in profile.get("exclude", [])):
-        hard.append("Excluded employer, industry or keyword")
+    if profile.get("exclude"):
+        if hay is None:
+            hay = listing_text(job)
+        if any(x.casefold() in hay for x in profile["exclude"]):
+            hard.append("Excluded employer, industry or keyword")
     if job.get("eligibility") == "conflict":
         hard.append("Confirmed work-rights conflict")
     elif job.get("eligibility") != "confirmed":
@@ -133,19 +143,50 @@ def match(job, profile, facts):
         unknown.append("No verified retrieval time")
     if job.get("availability") != "retrieved":
         unknown.append("Availability not verified")
+    return hard, unknown, preferences
+
+
+class _Coverage:
+    """Only the length of the fact shortlist affects display order and eligibility."""
+
+    def __init__(self, index):
+        self.by_id = {}
+        self.by_word = {}
+        for position, (fact_id, words) in enumerate(index.tokens):
+            self.by_id.setdefault(fact_id, []).append(position)
+            for word in words:
+                self.by_word.setdefault(word, []).append(position)
+        self.limit = min(len(index.tokens), _SHORTLIST_SIZE)
+
+    def count(self, job, hay, linked_ids):
+        seen = set()
+        for fact_id in linked_ids:
+            seen.update(self.by_id.get(fact_id, ()))
+        if len(seen) >= self.limit:
+            return self.limit
+        # The fields are space-separated in listing_text. A title can fill
+        # the shortlist before we even casefold a long advert.
+        fields = (hay,) if hay is not None else (
+            job.get(field, "").casefold() for field in ("title", "employer", "description")
+        )
+        for field in fields:
+            for token in _WORDS.finditer(field):
+                hits = self.by_word.get(token.group())
+                if hits:
+                    seen.update(hits)
+                    if len(seen) >= self.limit:
+                        return self.limit
+        return len(seen)
+
+
+def _assess(job, profile, index, coverage=None):
+    hay = listing_text(job) if index.confirmed and (coverage is None or profile.get("exclude")) else None
+    hard, unknown, preferences = constraints(job, profile, hay)
     evidence = []
-    confirmed = available(facts)
-    hay_tokens = tokens(hay)
-    confirmed_tokens = [(f["id"], tokens(f["text"])) for f in confirmed]
+    confirmed_tokens = index.tokens
     requirements = job.get("requirements", [])
-    matched_skills = skill_evidence(requirements, skills_by_key(confirmed))
-    quick_skill_ids = {
-        fact["id"]
-        for fact in confirmed
-        if fact.get("category") in _SKILL_CATEGORIES
-        and isinstance(fact.get("source"), dict)
-        and fact["source"].get("name") == USER_CONFIRMED_SKILL_SOURCE
-    }
+    matched_skills = skill_evidence(requirements, index.skills)
+    quick_skill_ids = index.quick_skills
     records = job.get("requirement_evidence")
     linked_ids = set()
     for req in requirements:
@@ -180,19 +221,24 @@ def match(job, profile, facts):
                 "assessment": assessment,
             }
         )
-    relevant = sorted(
-        ((fact_id, len(fact_tokens & hay_tokens)) for fact_id, fact_tokens in confirmed_tokens),
-        key=lambda item: (item[0] in linked_ids, item[1]),
-        reverse=True,
-    )
-    relevant = [
-        fact_id for fact_id, overlap in relevant if fact_id in linked_ids or overlap
-    ][:16]
+    details = {}
+    if coverage is None:
+        hay_tokens = set(_WORDS.findall(hay)) - _STOP_WORDS if hay else set()
+        relevant = [
+            (fact_id, overlap) for fact_id, fact_tokens in confirmed_tokens
+            if (overlap := len(fact_tokens & hay_tokens)) or fact_id in linked_ids
+        ]
+        relevant.sort(key=lambda item: (item[0] in linked_ids, item[1]), reverse=True)
+        details["fact_ids"] = [fact_id for fact_id, _ in relevant[:_SHORTLIST_SIZE]]
+        details["reason"] = "Lexical evidence is a starting point for human review, not proof of qualification."
+        count = len(details["fact_ids"])
+    else:
+        count = coverage.count(job, hay, linked_ids)
     gaps = [e["requirement"] for e in evidence if not e["fact_ids"]]
     stretch = bool(gaps) or not requirements
     ready = (
         not hard
-        and bool(relevant)
+        and bool(count)
         and (not stretch or profile.get("include_stretch", False))
         and (not unknown or profile.get("include_unknown", False))
     )
@@ -204,38 +250,35 @@ def match(job, profile, facts):
         "gaps": gaps,
         "stretch": stretch,
         "eligible_for_preparation": ready,
-        "fact_ids": relevant,
-        "reason": "Lexical evidence is a starting point for human review, not proof of qualification.",
-    }
+        **details,
+    }, count
 
 
-def ranked(jobs, profile, facts):
-    rows = [{"job": j, "match": match(j, profile, facts)} for j in jobs]
-    for row in rows:
-        row["match"]["salary_expectation"] = salary_expectation(
-            row["job"], row["match"]
-        )
-    areas = profile.get("locations", [])
+def match(job, profile, facts):
+    index = facts if isinstance(facts, FactIndex) else FactIndex(facts)
+    return _assess(job, profile, index)[0]
 
-    def key(row):
-        j, m = row["job"], row["match"]
-        priority = next(
-            (
-                i
-                for i, a in enumerate(areas)
-                if a.casefold() in j.get("location", "").casefold()
-            ),
-            len(areas),
-        )
-        return (
+
+def ranked(jobs, profile, facts, *, overview=False):
+    index = FactIndex(facts)
+    coverage = _Coverage(index) if overview else None
+    areas = [a.casefold() for a in profile.get("locations", [])]
+    scored = []
+    for job in jobs:
+        m, count = _assess(job, profile, index, coverage)
+        m["salary_expectation"] = salary_expectation(job, m)
+        location = job.get("location", "").casefold()
+        priority = next((i for i, area in enumerate(areas) if area in location), len(areas))
+        key = (
             bool(m["hard_conflicts"]),
             not m["eligible_for_preparation"],
             priority,
             len(m["gaps"]),
-            -len(m["fact_ids"]),
+            -count,
         )
-
-    return sorted(rows, key=key)
+        scored.append((key, {"job": job, "match": m}))
+    scored.sort(key=lambda item: item[0])
+    return [row for _, row in scored]
 
 
 def salary_expectation(job, assessment):

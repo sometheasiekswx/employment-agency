@@ -65,17 +65,29 @@ def visible_removals(removals, confirmed):
     return removals
 
 
+def unsent_versions(attempts):
+    """Keep a version associated if a separate confirmed delivery used it."""
+    corrected = {a['application_id']: a['document_correction'] for a in attempts
+                 if a['status'] == 'confirmed' and a.get('document_correction')}
+    if corrected:
+        for attempt in attempts:
+            if attempt['status'] == 'confirmed':
+                corrected.pop(attempt.get('document_application_id', attempt.get('application_id')), None)
+    return corrected
+
+
 def project(state, *, include_unqueued=False, choices=None):
     from .companies import submission_dates
     from .service import application_role, corrected_submission, legacy_rejections, submitted_job_ids
 
+    unsent = unsent_versions(state.get('submission_attempts', []))
     selected = {}
     for version in state['applications']:
         if version['status'] == 'submitted' and corrected_submission(version, state):
             continue
         at = application_time(version)
         created = timestamp(version.get('created_at'))
-        priority = (version['status'] == 'submitted', not version.get('archived'),
+        priority = (version['status'] == 'submitted' and version['id'] not in unsent, not version.get('archived'),
                     at if at is not None else float('-inf'),
                     created if created is not None else float('-inf'))
         role = application_role(version)
@@ -99,7 +111,7 @@ def project(state, *, include_unqueued=False, choices=None):
             stage = 'removed'
         elif role in submitted or job.get('prior_application') == 'submitted':
             stage = 'submitted'
-            if role in receipt_roles and version.get('status') != 'submitted':
+            if role in receipt_roles and (version.get('status') != 'submitted' or version.get('id') in unsent):
                 version, at = {}, None
         elif version:
             stage = 'active'

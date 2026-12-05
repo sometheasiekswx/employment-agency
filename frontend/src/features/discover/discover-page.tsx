@@ -48,8 +48,6 @@ import { useWorkspace } from "@/components/workspace-provider";
 import {
   applicationRoleId,
   applicationSection,
-  compareDestinations,
-  destination,
   errorMessage,
   hasRecordedSubmission,
 } from "@/lib/format";
@@ -69,12 +67,15 @@ import {
   RemovalRecovery,
 } from "./removal-feedback";
 import { useJobRemoval } from "./use-job-removal";
+import { CompanySection } from "./company-section";
 import {
   advertisedSalary,
   applicationsByJob,
+  companyListingLimit,
+  companySections,
+  companyShortlist,
   displayedBlocker,
   employerQueueHref,
-  filterOpportunities,
   groupOpportunities,
   opportunitySearchSources,
   remainingEvidenceGaps,
@@ -82,7 +83,6 @@ import {
   roleStatus,
   pendingActionLabel,
   pendingCapacityStatus,
-  searchOpportunities,
   stacksAtPendingLimit,
   type DiscoveryView,
   type OpportunitySearchScope,
@@ -92,7 +92,8 @@ import { OpportunityListingLink } from "./opportunity-listing-link";
 import { useInteractionMotion } from "./interaction-motion";
 import { useReviewOrder } from "./use-review-order";
 import { useBoardLayout } from "./use-board-layout";
-import { cachedRanking, loadRanking } from "./rankings";
+import { unassessedRole, useBoardResults } from "./use-board-results";
+import { cachedRanking, loadRanking, type BoardRanking } from "./rankings";
 import { CompanyMark, employerLogo } from "./company-mark";
 import {
   ApplicationInstructions,
@@ -105,7 +106,7 @@ import "./opportunities.css";
 interface RankingState {
   key: string;
   profileId: string;
-  rows: RankedJob[];
+  rows: BoardRanking[];
   error: string;
 }
 
@@ -120,21 +121,6 @@ const applicationStages = [
   ["submitted", "Submitted"],
   ["removed", "Removed"],
 ] as const;
-
-function unassessedRole(job: Job): RankedJob {
-  return {
-    job,
-    match: {
-      eligible_for_preparation: false,
-      hard_conflicts: [],
-      unknowns: [],
-      gaps: [],
-      evidence: [],
-      preferences: [],
-      salary_expectation: {},
-    },
-  };
-}
 
 const mobileInspectorQuery = "(max-width: 1000px)";
 const compactToolbarQuery = "(max-width: 900px)";
@@ -157,6 +143,26 @@ function useMobileInspector() {
     () => window.matchMedia(mobileInspectorQuery).matches,
     () => false,
   );
+}
+
+function useRankedCompanies(rows: RankedJob[] | undefined, profileId: string, matches?: CompanyBestMatches[]) {
+  return useMemo(() => {
+    const reviews = new Map(matches?.filter((review) => review.profile_id === profileId)
+      .map((review) => [`employer:${review.employer_id}`, review.picks]));
+    return groupOpportunities(rows ?? []).map((group) => {
+      const picks = new Map<string, string>();
+      const recommended = (reviews.get(group.id) ?? []).flatMap(({ job_id, reason }) => {
+        const row = group.roles.find(({ job }) => job.id === job_id);
+        if (!row?.job.hiring_employer_verified) return [];
+        picks.set(job_id, reason);
+        return [row];
+      });
+      const roles = recommended.length
+        ? [...recommended, ...group.roles.filter(({ job }) => !picks.has(job.id))]
+        : group.roles;
+      return { ...group, picks, roles };
+    });
+  }, [rows, profileId, matches]);
 }
 
 export function DiscoverPage() {
@@ -235,19 +241,14 @@ export function DiscoverPage() {
     ? storedChoices
     : Object.fromEntries(unsyncedChoices);
   if (savedOverrides !== storedChoices) setSavedChoices(savedOverrides);
-  const legacyMarked = new Set(
-    state.agent_intents?.filter((intent) => intent.marked).map((intent) => intent.id),
-  );
-  const latestJobs = new Map(
-    roleRecords.map((job) => [
-      job.id,
-      removal.jobWithRemoval({
-        ...job,
-        saved:
-          savedOverrides[job.id]?.saved ?? Boolean(job.saved || legacyMarked.has(job.id)),
-      }),
-    ]),
-  );
+  const { jobWithRemoval } = removal;
+  const latestJobs = useMemo(() => {
+    const marked = new Set(state.agent_intents?.filter((i) => i.marked).map((i) => i.id));
+    return new Map(roleRecords.map((job) => {
+      const saved = savedOverrides[job.id]?.saved ?? Boolean(job.saved || marked.has(job.id));
+      return [job.id, jobWithRemoval(saved === Boolean(job.saved) ? job : { ...job, saved })];
+    }));
+  }, [roleRecords, state.agent_intents, savedOverrides, jobWithRemoval]);
   const applicationId = filters.get("application");
   const requestedApplication =
     state.applications.find((app) => app.id === applicationId) ??
@@ -470,6 +471,7 @@ export function DiscoverPage() {
   }, [applicationView, section]);
   const opener = useRef<HTMLButtonElement | null>(null);
   const cardButtons = useRef(new Map<string, HTMLButtonElement>());
+  const [revealForFocus, setRevealForFocus] = useState("");
   const triageFocus = useRef<{
     adjacentId: string;
     pressed: Element | null;
@@ -483,8 +485,8 @@ export function DiscoverPage() {
     ? profile.locations
     : state._workspace.preferred_locations;
   // Queue, removal and source link changes leave the current matching intact.
-  const rankInput = JSON.stringify({
-    profile,
+  const matchingKey = state._workspace.matching_key;
+  const listingKey = useMemo(() => matchingKey || JSON.stringify({
     facts: state.facts,
     jobs: state.jobs.map((job) => ({
       ...job,
@@ -496,8 +498,10 @@ export function DiscoverPage() {
       application_blocker: undefined,
       pending_blocker: undefined,
       company: undefined,
+      cooling: job.company?.cooling || undefined,
     })),
-  });
+  }), [matchingKey, state.jobs, state.facts]);
+  const rankInput = `${JSON.stringify(profile)}:${listingKey}`;
   const requestKey = `${profileId}:${attempt}:${rankInput}`;
   const workspacePath = state._workspace.path;
   const cached =
@@ -514,7 +518,7 @@ export function DiscoverPage() {
   useEffect(() => {
     if (!profileId || !needsRanking) return;
     let active = true;
-    loadRanking(client, workspacePath, profileId, rankInput, attempt > 0).then(
+    loadRanking(client, workspacePath, profileId, rankInput, attempt > 0, Boolean(matchingKey)).then(
       (rows) => {
         if (active) setRanking({ key: requestKey, profileId, rows, error: "" });
       },
@@ -536,154 +540,26 @@ export function DiscoverPage() {
     workspacePath,
     profileId,
     rankInput,
+    matchingKey,
     requestKey,
     attempt,
     needsRanking,
   ]);
 
-  const rows = (
+  const rows = useMemo(() => (
     currentRanking.profileId === profileId ? currentRanking.rows : []
   ).flatMap((row) => {
     const latest = latestJobs.get(row.job.id);
-    return latest
-      ? [
-          {
-            ...row,
-            job: {
-              ...row.job,
-              ...latest,
-              prior_application: latest.prior_application,
-              matched_skill_evidence: latest.matched_skill_evidence,
-            },
-          },
-        ]
-      : [];
-  });
-  const applicationJobs = {
-    active: new Map<string, Job>(),
-    submitted: new Map<string, Job>(),
-  };
-  const searchableApplications = new Map<string, Job>();
-  const earlierQueueRoles = new Set<string>();
-  for (const [id, app] of applications) {
-    const job = latestJobs.get(id)!;
-    const entry = effectiveQueue.get(id);
-    const stage = currentRemoval(job)
-      ? "removed"
-      : entry?.stage ?? applicationSection(app, job);
-    if (stage === "active" || stage === "submitted") {
-      const archived = entry?.archived ?? Boolean(app.archived);
-      if (searching) {
-        searchableApplications.set(id, job);
-        if (archived) earlierQueueRoles.add(id);
-      }
-      if (!archived || includeHistorical) applicationJobs[stage].set(id, job);
-    }
-  }
-  // A listing can record an earlier submission independently of any saved version.
-  for (const [id, job] of latestJobs) {
-    if (
-      job.prior_application === "submitted" &&
-      applications.get(id)?.status !== "submitted" &&
-      !currentRemoval(job)
-    ) {
-      applicationJobs.submitted.set(id, job);
-      if (searching) searchableApplications.set(id, job);
-    }
-  }
-  const listingIds = new Set(state.jobs.map(({ id }) => id));
-  const pendingRole = (job: Job) =>
-    listingIds.has(job.id) &&
-    !currentRemoval(job) &&
-    !(client.preview && job.demo_active) &&
-    !hasRecordedSubmission(applications.get(job.id), job) &&
-    !job.company?.submitted_vacancy;
-  const pending = new Map(
-    [...latestJobs].filter(([, job]) => Boolean(job.saved) && pendingRole(job)),
-  );
-  const assessedById = new Map(rows.map((row) => [row.job.id, row]));
-  const discoveryRows = [
-    ...rows.filter(({ job }) => pendingRole(job)),
-    ...state.jobs.flatMap(({ id }) => {
-      const job = latestJobs.get(id)!;
-      return !assessedById.has(id) && pendingRole(job)
-        ? [unassessedRole(job)]
-        : [];
-    }),
-  ];
-  const applicationRows = (
-    section === "all"
-      ? [
-          ...applicationJobs.active.values(),
-          ...applicationJobs.submitted.values(),
-        ]
-      : section === "active" || section === "submitted"
-        ? [...applicationJobs[section].values()]
-        : []
-  ).map(unassessedRole);
-  const removedRows: RankedJob[] = [...latestJobs.values()]
-    .filter((job) => currentRemoval(job))
-    .map(
-      (job) => rows.find((row) => row.job.id === job.id) || unassessedRole(job),
-    );
-  const incomingRows = discoveryRows.filter(({ job }) => !job.saved);
-  const searchResults = searching
-    ? searchOpportunities(query, {
-        jobs: incomingRows.map(({ job }) => job),
-        "to-apply": pending.values(),
-        applications: searchableApplications.values(),
-        removed: removedRows.map(({ job }) => job),
-      })
-    : undefined;
-  const availableIncoming = incomingRows.filter(
-    ({ job }) => !job.company?.cooling,
-  );
-  const pausedResults = incomingRows.length > 0 && !availableIncoming.length;
-  // A saved role can still hold a slot under its vacancy link while conflicting evidence blocks applying.
-  const matchesEmployerScope = ({ company, hiring_employer_verified }: Job) =>
-    company?.id === employerScope &&
-    (hiring_employer_verified || Boolean(company.vacancy_id));
-  const scopedEmployer = employerScope
-    ? [...latestJobs.values()].find(matchesEmployerScope)
-    : undefined;
-  const scopedEmployerName = scopedEmployer?.company?.name || scopedEmployer?.employer || "Company";
-  const sourceRows = removedView
-    ? removedRows
-    : applicationView
-      ? applicationRows
-      : toApplyView
-        ? discoveryRows.filter(({ job }) =>
-            pending.has(job.id) && (!employerScope || matchesEmployerScope(job)),
-          )
-        : availableIncoming;
-  const scopedRows = filterOpportunities(
-    sourceRows,
-    { query: "", location: "", view, removed: removedView },
-    priorities,
-  );
-  const locations = [
-    ...new Set([
-      ...scopedRows.map(({ job }) => destination(job, priorities)),
-      ...(location ? [location] : []),
-    ]),
-  ].sort((a, b) => compareDestinations(a, b, priorities));
-  const filteredRows = filterOpportunities(
-    scopedRows,
-    {
-      query,
-      location,
-      view,
-      removed: removedView,
-    },
-    priorities,
-  ).filter(({ job }) => {
-    if (!statusFilter) return true;
-    const app = applications.get(job.id);
-    if (statusFilter === "submitted") return hasRecordedSubmission(app, job);
-    if (statusFilter === "new")
-      return !app && job.prior_application !== "rejected" &&
-        (!client.preview || job.demo_new !== false);
-    return app?.status === statusFilter;
+    // Ranking provides order and assessment. All listing fields, including
+    // removed blockers and cleared evidence, come from current state.
+    return latest ? [{ ...row, job: latest }] : [];
+  }), [currentRanking.profileId, currentRanking.rows, profileId, latestJobs]);
+  const {
+    applicationJobs, earlierQueueRoles, listingIds, pendingRole, pending, assessedById,
+    removedRows, searchResults, pausedResults, scopedEmployerName, scopedRows, locations, filteredRows,
+  } = useBoardResults({
+    jobs: state.jobs, latestJobs, rows, applications, effectiveQueue, priorities, preview: client.preview,
+    view, section, removedView, includeHistorical, query, selectedId, employerScope, location, statusFilter,
   });
   const pendingOffset = agentTools
     ? Math.min(
@@ -699,15 +575,10 @@ export function DiscoverPage() {
     ? [...searchResults.matches.values()]
         .filter(({ sources }) => searchScope === "all" || sources.includes(searchScope))
         .map(({ job }) => assessedById.get(job.id) || unassessedRole(job))
-    : agentTools
+    : pendingOffset
       ? filteredRows.slice(pendingOffset, pendingOffset + pendingPageSize)
       : filteredRows;
-  const reviews = new Map<string, CompanyBestMatches["picks"]>(
-    view === "jobs" && !searching && !removedView
-      ? state.company_best_matches?.filter((review) => review.profile_id === profileId)
-        .map((review) => [`employer:${review.employer_id}`, review.picks])
-      : [],
-  );
+  const jobsView = view === "jobs" && !searching && !removedView;
   const reviewStatuses = new Map(
     view === "jobs" && !searching && !removedView && !client.preview
       ? state.company_highlight_reviews?.filter((review) => review.profile_id === profileId)
@@ -732,26 +603,43 @@ export function DiscoverPage() {
     requestedOffset,
     completedRefresh,
   ]);
-  const rankedGroups = groupOpportunities(loading && !rows.length ? [] : visible).map((group) => {
-    const rowsById = new Map(group.roles.map((row) => [row.job.id, row]));
-    const picks = new Map<string, string>();
-    const recommended = (reviews.get(group.id) ?? []).flatMap(({ job_id, reason }) => {
-      const row = rowsById.get(job_id);
-      if (!row?.job.hiring_employer_verified) return [];
-      picks.set(job_id, reason);
-      return [row];
-    });
+  const rankedGroups = useRankedCompanies(
+    loading && !rows.length ? undefined : visible, profileId,
+    jobsView ? state.company_best_matches : undefined,
+  );
+  // A decision may invalidate a reviewed pair. Drop outdated reasons, but
+  // keep the other nine eligible roles in place until an explicit re-ranking.
+  const groups = useReviewOrder(rankedGroups, reviewScope).map((group) => {
+    const ordered = group.roles;
+    const roles = jobsView ? companyShortlist(ordered, selectedId) : ordered;
+    const omitted = searchResults && (searchScope === "all" || searchScope === "jobs")
+      ? searchResults.omitted.get(group.id) ?? 0
+      : ordered.length - roles.length;
     return {
       ...group,
-      picks,
-      roles: [...recommended, ...group.roles.filter(({ job }) => !picks.has(job.id))],
-      stackEmployer: view === "jobs" && !searching
-        ? group.roles.find(({ job }) => stacksAtPendingLimit(job))?.job.company?.id
+      roles,
+      omitted,
+      replacement: jobsView && omitted
+        ? ordered.find((row) => !roles.includes(row))?.job
+        : searchScope === "jobs" ? searchResults?.replacements.get(group.id) : undefined,
+      stackEmployer: jobsView
+        ? roles.find(({ job }) => stacksAtPendingLimit(job))?.job.company?.id
         : undefined,
     };
   });
-  const groups = useReviewOrder(rankedGroups, reviewScope);
   const navigationRows = groups.flatMap(({ roles }) => roles);
+  const sections = companySections(groups);
+  // Prefer the next role at this company, including a role about to enter
+  // its tenth slot, before advancing to a different company.
+  const nextRole = (id: string, requireRefill = false) => {
+    const group = groups.find((item) => item.roles.some(({ job }) => job.id === id));
+    const index = navigationRows.findIndex(({ job }) => job.id === id);
+    const replacement = group?.replacement;
+    if (requireRefill && !replacement) return undefined;
+    if (replacement && group.roles.at(-1)?.job.id === id)
+      return assessedById.get(replacement.id) ?? unassessedRole(replacement);
+    return navigationRows[index + 1] ?? navigationRows[index - 1];
+  };
   const selectedRow = visible.find((row) => row.job.id === selectedId);
   const assessedRow = assessedById.get(selectedId);
   const selectedJob = latestJobs.get(selectedId);
@@ -896,7 +784,7 @@ export function DiscoverPage() {
   const boardGroups =
     showBoard || inspectorOpen
       ? JSON.stringify(
-          groups.map(({ id, roles }) => [id, roles.map(({ job }) => job.id)]),
+          sections.map(({ key, roles }) => [key, roles.map(({ job }) => job.id)]),
         )
       : "";
   useEffect(() => {
@@ -907,6 +795,7 @@ export function DiscoverPage() {
     if (mobile && inspectorOpen) return;
     const frame = requestAnimationFrame(() => {
       if (triageFocus.current !== intent) return;
+      setRevealForFocus("");
       const focused = document.activeElement;
       if (
         focused !== intent.pressed &&
@@ -942,7 +831,10 @@ export function DiscoverPage() {
     removal.feedback?.removalId,
   ]);
 
-  const board = useBoardLayout(reviewScope, animateInteractions);
+  const board = useBoardLayout(
+    reviewScope, animateInteractions,
+    `${inspectorOpen && !mobile}:${expandedApplication}:${stateRead}:${boardGroups}`,
+  );
 
   useEffect(() => {
     const animations = bookmarkAnimations.current;
@@ -1099,6 +991,7 @@ export function DiscoverPage() {
   const updateFilters = (values: Record<string, string>, searchControl = false) => {
     if (!canLeave()) return false;
     const next = new URLSearchParams(queryString);
+    if (!Object.hasOwn(values, "page")) next.delete("page");
     if (values.view) {
       next.delete("removed");
       next.delete("section");
@@ -1173,14 +1066,12 @@ export function DiscoverPage() {
         cardButtons.current.get(jobId)?.closest(".discover-card") || null,
       fallbackToRemoved,
     };
+    if (adjacent && !cardButtons.current.has(adjacent.job.id))
+      setRevealForFocus(adjacent.job.id);
   };
   const removeJob = async (job: Job) => {
     if (!canLeave()) return;
-    const index = navigationRows.findIndex((row) => row.job.id === job.id);
-    const eligible = (row: RankedJob) => row.job.id !== job.id;
-    const adjacent =
-      navigationRows.slice(index + 1).find(eligible) ||
-      navigationRows.slice(0, index).reverse().find(eligible);
+    const adjacent = nextRole(job.id);
     const pressed = document.activeElement;
     if (
       !pressed?.closest(".discover-inspector") ||
@@ -1292,15 +1183,15 @@ export function DiscoverPage() {
     )
       return;
     saving.current.add(id);
+    // Advance a plain listing only after a receipt, when more roles are
+    // waiting. Never move away from a document or a newer inspector visit.
+    const visit = roleVisit.current;
+    const advance = saved && leavesView && selectedId === id && !selectedApplication
+      ? nextRole(id, true)?.job.id
+      : undefined;
     if (leavesView && (!saved || button?.closest(".discover-card"))) {
-      const index = navigationRows.findIndex((row) => row.job.id === id);
-      if (index >= 0)
-        scheduleTriageFocus(
-          navigationRows[index + 1] || navigationRows[index - 1],
-          button || null,
-          id,
-          false,
-        );
+      if (navigationRows.some((row) => row.job.id === id))
+        scheduleTriageFocus(nextRole(id), button || null, id, false);
     }
     setSaveError("");
     setFailedAdmission((current) => current?.jobId === id ? undefined : current);
@@ -1329,6 +1220,7 @@ export function DiscoverPage() {
       if (!mounted.current) return;
       if (saved) {
         setRetryAdmissionId((current) => (current === id ? "" : current));
+        if (advance && visit === roleVisit.current) setSelectedId(advance);
       }
       const icon = button?.querySelector("svg");
       if (
@@ -1829,7 +1721,7 @@ export function DiscoverPage() {
               ? "Loading matches…"
               : error && !rows.length && !searching
                 ? "Matches unavailable"
-                : `${removedView && !searching ? "Removed · " : ""}${visible.length} ${visible.length === 1 ? "role" : "roles"} · ${groups.length} ${groups.length === 1 ? "company" : "companies"}`}
+                : `${removedView && !searching ? "Removed · " : ""}${navigationRows.length} ${navigationRows.length === 1 ? "role" : "roles"} · ${groups.length} ${groups.length === 1 ? "company" : "companies"}`}
           </span>
           {!searching && employerScope && (
             <button
@@ -1869,6 +1761,12 @@ export function DiscoverPage() {
               {removedView
                 ? "Show available roles"
                 : `Removed (${removedRows.length})`}
+            </button>
+          )}
+          {pendingOffset > 0 && (
+            <button type="button" className="discover-removed-filter"
+              onClick={() => updateFilters({ offset: "" })}>
+              Show full queue
             </button>
           )}
         </div>
@@ -2018,13 +1916,13 @@ export function DiscoverPage() {
               aria-label="Opportunities by company"
               tabIndex={selected && !mobile ? 0 : undefined}
             >
-              {groups.map(({ id, name, roles: opportunities, picks, stackEmployer }) => (
-                <section
-                  className="discover-column"
-                  key={id}
-                  data-company-id={id}
-                  aria-label={`${name} opportunities`}
-                >
+              {sections.map(({ key, id, name, roles: opportunities, picks, stackEmployer, start, total, omitted }, i) => (
+                <CompanySection key={key} id={key} name={name}
+                  virtual={navigationRows.length > 30}
+                  initial={i < (mobile ? 1 : 3)}
+                  estimate={3 + opportunities.length * (stackEmployer ? 5 : 10) + picks.size * 6}
+                  selected={opportunities.some(({ job }) => job.id === selectedId || job.id === revealForFocus)}
+                >{() => <>
                   <header>
                     <h2>
                       <CompanyMark
@@ -2033,7 +1931,11 @@ export function DiscoverPage() {
                       />
                       <span className="discover-company-name">{name}</span>
                     </h2>
-                    <span>{opportunities.length}</span>
+                    <span title={omitted ? `Showing up to ${companyListingLimit} Jobs. Remove a role or choose Apply later to see the next one.` : undefined}>
+                      {total !== opportunities.length
+                        ? `${start + 1}–${start + opportunities.length} of ${total}`
+                        : omitted ? `${total} of ${total + omitted}` : total}
+                    </span>
                   </header>
                   {reviewStatuses.has(id) && (
                     <p className="discover-match-heading">
@@ -2323,45 +2225,9 @@ export function DiscoverPage() {
                       </Fragment>
                     );
                   })}
-                </section>
+                </>}</CompanySection>
               ))}
             </div>
-          </div>
-        )}
-        {agentTools && filteredRows.length > pendingPageSize && (
-          <div
-            className="actions agent-queue-pagination"
-            role="group"
-            aria-label="To apply pages"
-          >
-            <button
-              type="button"
-              className="secondary"
-              disabled={!pendingOffset}
-              onClick={() =>
-                updateFilters({
-                  offset: String(pendingOffset - pendingPageSize),
-                })
-              }
-            >
-              Previous page
-            </button>
-            <span>
-              {pendingOffset + 1}–{pendingOffset + visible.length} of{" "}
-              {filteredRows.length}
-            </span>
-            <button
-              type="button"
-              className="secondary"
-              disabled={pendingOffset + visible.length >= filteredRows.length}
-              onClick={() =>
-                updateFilters({
-                  offset: String(pendingOffset + pendingPageSize),
-                })
-              }
-            >
-              Next page
-            </button>
           </div>
         )}
         {!searching && applicationView &&
@@ -2496,15 +2362,15 @@ export function DiscoverPage() {
           }
           onAddEvidence={
             hasListingRecord && !client.preview
-              ? async (requirement, details) => {
+              ? async (requirement, details, jobOnly) => {
                   await run(
                     "requirement-evidence",
                     {
                       job_id: selected.job.id,
                       requirement,
-                      ...(details ? { details } : { save_skill: true }),
+                      ...(details ? { details } : { save_skill: !jobOnly }),
                     },
-                    details
+                    jobOnly ? "Requirement confirmed for this job only." : details
                       ? "Career evidence saved."
                       : "Skill saved to career evidence.",
                   );

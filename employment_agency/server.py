@@ -2,6 +2,7 @@
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from socketserver import TCPServer
 from pathlib import Path
+import gzip
 import json
 import hmac
 import secrets
@@ -9,6 +10,8 @@ import mimetypes
 import os
 import re
 import threading
+import shutil
+from contextlib import nullcontext
 from urllib.parse import urlsplit, unquote, quote
 from .store import Workspace, encode, digest
 from .service import Service
@@ -18,6 +21,7 @@ from .web_assets import asset, script_policy
 from . import company_handoff, company_logos, packages, history
 from .companies import CompanyBlocked
 from .company_best_matches import ResearchIncomplete
+from .browser_view import BrowserView, compact
 
 
 def validate_tailscale_access(origin, user):
@@ -42,6 +46,7 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
             raise ValueError('Development frontend origin must be an exact http://127.0.0.1:PORT origin')
     tailscale_host = validate_tailscale_access(tailscale_origin, tailscale_user)
     token = secrets.token_urlsafe(32)
+    browser = BrowserView(service)
     gate = threading.RLock()
     picker = threading.Lock()
 
@@ -52,11 +57,27 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
         def log_message(self, *args):
             pass
 
-        def send(self, status, body, kind='application/json', headers=None):
+        def send(self, status, body, kind='application/json', headers=None, *, immutable=False):
+            # Finish authorization and select immutable bytes (or an open export)
+            # under the workspace gate. A slow download must not hold the gate.
+            return status, body, kind, headers or {}, immutable
+
+        def reply(self, response):
+            status, body, kind, headers, immutable = response
+            stream = not isinstance(body, bytes)
+            with body if stream else nullcontext():
+                try:
+                    self.write_response(status, body, kind, headers, immutable, stream)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # The browser closed the tab or cancelled the download.
+
+        def write_response(self, status, body, kind, headers, immutable, stream):
             self.send_response(status)
             self.send_header('Content-Type', kind)
-            self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
+            if status != 204:
+                length = os.fstat(body.fileno()).st_size if stream else len(body)
+                self.send_header('Content-Length', str(length))
+            self.send_header('Cache-Control', 'private, max-age=31536000, immutable' if immutable else 'no-store')
             self.send_header('X-Content-Type-Options', 'nosniff')
             self.send_header('Referrer-Policy', 'no-referrer')
             if 'Content-Security-Policy' not in (headers or {}):
@@ -66,7 +87,21 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                 self.send_header(key, value)
             self.end_headers()
             if self.command != 'HEAD':
-                self.wfile.write(body)
+                if stream:
+                    shutil.copyfileobj(body, self.wfile, length=128 * 1024)
+                else:
+                    self.wfile.write(body)
+
+        def compressed(self, body, headers=None):
+            headers = {**(headers or {}), 'Vary': 'Accept-Encoding, X-Workspace-View'}
+            if 'gzip' in [v.strip().lower() for v in self.headers.get('Accept-Encoding', '').split(',')]:
+                headers['Content-Encoding'] = 'gzip'
+            else:
+                body = gzip.decompress(body)
+            return self.send(200, body, headers=headers)
+
+        def overview_requested(self):
+            return service.w.database and self.headers.get('X-Workspace-View') == 'overview'
 
         def access_origin(self):
             # Reject ambiguous security headers instead of selecting one of several values.
@@ -108,11 +143,14 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
             return self.access_origin() is not None
 
         def do_GET(self):
-            with gate:
-                try:
-                    self.get()
-                except (ValueError, KeyError, OSError) as exc:
-                    self.send(409, encode({'error': str(exc)}))
+            try:
+                path = urlsplit(self.path).path
+                private = path.startswith(('/api/', '/files/', '/history/files/', '/exports/'))
+                with gate if private else nullcontext():
+                    response = self.get()
+            except (ValueError, KeyError, OSError) as exc:
+                response = self.send(409, encode({'error': str(exc)}))
+            self.reply(response)
 
         def do_HEAD(self):
             self.do_GET()
@@ -123,7 +161,12 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
             url = urlsplit(self.path)
             path = url.path
             if path == '/api/state':
-                return self.send(200, encode({'state': service.state(), 'token': token}))
+                if self.overview_requested():
+                    body = browser.overview(self.headers.get('X-Workspace-Version'))
+                    if body is None:
+                        return self.send(204, b'')
+                    return self.compressed(body, {'X-Workspace-Version': browser.version, 'X-Workspace-Token': token})
+                return self.send(200, compact({'state': service.state(), 'token': token}))
             if path == '/api/company-avoid':
                 return self.send(200, encode({'result': service.action('company-avoid', {})}))
             if path == '/api/research-workflow':
@@ -158,8 +201,17 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                 return self.send(302, b'', headers={'Location': location})
             if path.startswith('/files/'):
                 parts = path.split('/')
-                app = next((a for a in service.w.read()['applications'] if len(parts) == 4 and a['id'] == parts[2]), None)
-                if not app or not re.fullmatch('[a-f0-9]{32}', parts[2]):
+                if len(parts) != 4 or not re.fullmatch('[a-f0-9]{32}', parts[2]):
+                    return self.send(404, b'{}')
+                if service.w.database:
+                    with service.w.lock:
+                        try:
+                            app = service.w.database.record('applications', parts[2])
+                        except ValueError:
+                            return self.send(404, b'{}')
+                else:
+                    app = next((a for a in service.w.read()['applications'] if a['id'] == parts[2]), None)
+                if not app:
                     return self.send(404, b'{}')
                 f = packages.path_for(service.w.path, app, unquote(parts[3]))
                 key = digest(app['folder'].encode())[:24]
@@ -186,10 +238,17 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                     return self.send(404, b'{"error":"Page not found"}')
             if not f.is_file() or f.is_symlink():
                 return self.send(404, b'{}')
+            if path.startswith('/exports/'):
+                return self.send(200, f.open('rb'), 'application/zip')
             headers = {'Content-Disposition': "inline; filename*=UTF-8''" + quote(f.name, safe='')} if f.suffix == '.pdf' else None
-            self.send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or 'application/octet-stream', headers)
+            immutable = bool(re.fullmatch(r'/_next/static/chunks/[a-zA-Z0-9_-]{12,}\.(js|css)', path))
+            return self.send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or 'application/octet-stream',
+                             headers, immutable=immutable)
 
         def do_POST(self):
+            self.reply(self.post())
+
+        def post(self):
             nonlocal service, token
             try:
                 with gate:
@@ -230,14 +289,14 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                 finally:
                     picker.release()
             except CompanyBlocked as exc:
-                self.send(409, encode({'error': str(exc), 'code': exc.code,
+                return self.send(409, encode({'error': str(exc), 'code': exc.code,
                                        **({'job_id': exc.job_id} if exc.job_id else {})}))
             except ResearchIncomplete as exc:
-                self.send(409, encode({'error': str(exc), 'code': 'company_research_incomplete', 'result': exc.result}))
+                return self.send(409, encode({'error': str(exc), 'code': 'company_research_incomplete', 'result': exc.result}))
             except (ValueError, KeyError, TypeError, OverflowError, OSError) as exc:
-                self.send(400, encode({'error': str(exc)}))
+                return self.send(400, encode({'error': str(exc)}))
             except Exception:
-                self.send(500, encode({'error': 'Operation failed; no remote response or credentials logged'}))
+                return self.send(500, encode({'error': 'Operation failed; no remote response or credentials logged'}))
 
         def check_run(self):
             if service.delivery and service.delivery.busy:
@@ -248,9 +307,15 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                 raise ValueError('Wait for or cancel the active run before switching workspaces')
 
         def mutate(self, action, data):
-            nonlocal service, token
+            nonlocal service, token, browser
+            if action == 'rank' and self.overview_requested():
+                return self.compressed(browser.rank(data))
+            if service.w.database and action in ('job-description', 'application-file-check'):
+                return self.send(200, compact({'result': browser.detail(action, data)}))
             if action == 'file':
-                app = next((item for item in service.w.read()['applications'] if item['id'] == data.get('id')), None)
+                with service.w.lock:
+                    app = (service.w.database.record('applications', data.get('id')) if service.w.database else
+                           next((item for item in service.w.read()['applications'] if item['id'] == data.get('id')), None))
                 if not app:
                     raise ValueError('Application version not found')
                 f = packages.path_for(service.w.path, app, data.get('name', ''))
@@ -290,6 +355,7 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                     self.server.active_service = service
                     token = next_token
                     previous.close()
+                browser = BrowserView(service)
                 result = {'path': str(target), 'reload': True}
             else:
                 if action == 'research-handoff':
@@ -303,7 +369,7 @@ def server(service, port=8766, frontend_origin=None, tailscale_origin=None, tail
                 if action in ('self-application-start', 'company-submission-continue') and result['status'] == 'handed_off':
                     attempt_id = result['id']
                     result = {**result, 'continue_url': f'/api/application-site/{attempt_id}/{application_site_proof(attempt_id)}'}
-            self.send(200, encode({'result': result}))
+            return self.send(200, compact({'result': result}))
 
     class Server(ThreadingHTTPServer):
         # Older Python releases default to five pending connections. A modern

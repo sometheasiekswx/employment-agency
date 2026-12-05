@@ -5,13 +5,14 @@ import { DraftProvider } from "@/components/unsaved";
 import { ProfileForm } from "./profile-form";
 import { RunForm, Runs } from "./runs";
 import { SearchResults } from "./search-results";
-import type { Fact, Profile, RankedJob, Run } from "@/lib/models";
+import type { Fact, Job, Profile, RankedJob, Run } from "@/lib/models";
 
 const fixture = vi.hoisted(() => ({
   run: vi.fn(),
   rank: vi.fn(),
   selectProfile: vi.fn(),
   facts: [] as Fact[],
+  jobs: [] as Job[],
   runs: [] as Run[],
 }));
 vi.mock("@/components/workspace-provider", () => ({
@@ -20,13 +21,14 @@ vi.mock("@/components/workspace-provider", () => ({
     client: { action: fixture.rank, hosted: false },
     profileId: "profile",
     selectProfile: fixture.selectProfile,
-    state: { facts: fixture.facts, runs: fixture.runs },
+    state: { facts: fixture.facts, jobs: fixture.jobs, runs: fixture.runs },
   }),
 }));
 beforeEach(() => {
   fixture.run.mockReset().mockResolvedValue({ id: "saved-profile" });
   fixture.rank.mockReset();
   fixture.facts = [];
+  fixture.jobs = [];
   fixture.runs = [];
 });
 
@@ -261,7 +263,7 @@ it("filters the entire ranking and progressively reveals jobs in rank order", as
       job: {
         id: `job-${index + 1}`,
         title: `Engineer ${index + 1}`,
-        employer: index === 24 ? "Future Reach" : "Fixture Labs",
+        employer: index === 24 ? "Future Reach" : ["Fixture Labs", "Metro", "Sail"][index % 3],
         location: index === 24 ? "Melbourne" : "Toronto",
       },
       match,
@@ -309,6 +311,30 @@ it("filters the entire ranking and progressively reveals jobs in rank order", as
     screen.getByRole("heading", { name: "Engineer 25 · Future Reach" }),
   ).toHaveFocus();
   expect(screen.queryByRole("button", { name: /Show .* more job/ })).toBeNull();
+});
+
+it("limits ranked jobs by hiring employer after filtering, including verified aliases", async () => {
+  const match = {
+    eligible_for_preparation: false,
+    hard_conflicts: [], unknowns: [], gaps: [], evidence: [], preferences: [], salary_expectation: {},
+  };
+  fixture.jobs = Array.from({ length: 18 }, (_, index) => ({
+    id: String(index),
+    title: `Role ${index}`,
+    employer: index % 2 ? "Example Labs" : "Example",
+    company: { id: "one", name: "Example", cooling: false, remaining: 2 },
+  }));
+  fixture.rank.mockResolvedValue(fixture.jobs.map(({ id, title, employer }) => ({
+    job: { id, title, employer }, match,
+  })));
+  render(<SearchResults />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Rank saved jobs" }));
+  expect(await screen.findAllByRole("article")).toHaveLength(10);
+  expect(screen.getByRole("status")).toHaveTextContent("Up to 10 per company");
+  expect(screen.queryByRole("button", { name: /Show .* more job/ })).toBeNull();
+  await user.type(screen.getByRole("searchbox", { name: "Filter ranked jobs" }), "Role 17{Enter}");
+  expect(screen.getByRole("heading", { name: "Role 17 · Example Labs" })).toBeVisible();
 });
 
 it("keeps an unsaved agent selection when the user cancels filtering", async () => {

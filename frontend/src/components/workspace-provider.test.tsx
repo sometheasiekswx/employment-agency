@@ -175,6 +175,22 @@ it("does not replace recovery with an older polling failure", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("allows one idle poll at a time and keeps the accepted state on an unchanged response", async () => {
+  fixture.client.state.mockResolvedValueOnce({ state: state(), version: "accepted" });
+  render(app());
+  await screen.findByRole("button", { name: "Retry workspace" });
+  let finish!: () => void;
+  fixture.client.state.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+  await act(async () => { fixture.poll(); fixture.poll(); });
+  expect(fixture.client.state).toHaveBeenCalledTimes(2);
+  expect(fixture.client.state).toHaveBeenLastCalledWith("accepted");
+  await act(async () => finish());
+  expect(screen.getByText("/fictional-workspace")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Save comment" }));
+  await waitFor(() => expect(fixture.client.state).toHaveBeenCalledTimes(3));
+  expect(fixture.client.state).toHaveBeenLastCalledWith(undefined);
+});
+
 it("keeps refresh failures rejected for the calling operation", async () => {
   render(app());
   await screen.findByRole("button", { name: "Retry workspace" });

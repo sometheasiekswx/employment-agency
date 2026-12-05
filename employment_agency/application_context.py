@@ -5,7 +5,7 @@ import re
 from urllib.parse import urlsplit
 
 from . import companies, master, matching, packages
-from .application_queue import project
+from .application_queue import project, unsent_versions
 from .public_pages import pdf_vacancy_url, safe_link
 from .store import digest, encode, now, uid
 from .workspaces import inside, settings
@@ -266,7 +266,9 @@ def role_context(service, state, job, application_id=None, profile_id=None, *, q
     if employer and not verified and not companies.employer_evidence_conflict(job, employer):
         blockers.append(('destination_unverified', 'Verify where this vacancy accepts applications'))
     documents = []
-    if application and (application['status'] == 'submitted' or not (problem := version_blocker(service.w.path, state, job, application))):
+    if application and (correction := unsent_versions(attempts).get(application['id'])):
+        application = {**application, 'document_correction': correction}
+    elif application and (application['status'] == 'submitted' or not (problem := version_blocker(service.w.path, state, job, application))):
         try:
             documents = verify_documents(service.w.path, application)
         except (OSError, ValueError, KeyError) as exc:
@@ -394,31 +396,55 @@ def research_handoff(service, args, *, api_origin=None):
         f'CLI interpreter: {sys.executable}. Use -m employment_agency --workspace WORKSPACE_PATH action OPERATION.',
         'Read the workspace instructions and this exact workflow guide. If either the workspace or guide is inaccessible '
         'or does not match, report the blocker before research. Never guess the connection or silently use another build.',
-        'Before opening sources, call GET /api/company-avoid and verify its workspace path. '
-        'Skip active cooldowns and companies already presented. Run company-research-check for each employer '
-        'before targeted fetching and prioritize employers with no previous submissions.',
+        'Judge fit yourself: a role fits when it matches the profile’s target roles and confirmed career facts and '
+        'meets its location and work-arrangement preferences, including remote work where the profile accepts it. '
+        'The app’s suitability check applies only the profile’s hard limits, so a role it returns is not necessarily '
+        'a fit. Count a company toward the five only if it has at least one fitting role, judged across every checked '
+        'company rather than only those company-research ranks.',
+        'Before opening sources, call GET /api/company-avoid and verify its workspace path. Skip active cooldowns and '
+        'companies already presented in this conversation or excluded by the user. Run company-research-check for each '
+        'employer before targeted fetching and prioritize employers with no previous submissions; previously applied '
+        'employers with free slots may fill a shortfall.',
         'Start company-research-start with workspace_id and profile_id. Retain its id as research_id for this request. '
         'Use a fresh task for each follow-up.',
-        'Check the official careers site and employer-owned boards. Import verified listings through the shared app '
-        'and show every eligible role by company, with source links, gaps in coverage and unknown requirements.',
+        'Identify each employer’s boards from links on its official careers site and import verified listings through '
+        'the shared app. Make at most one direct request per job board API; repeated probing, notably of '
+        'apply.workable.com, can trigger HTTP 429 rate limiting that also blocks the app’s Workable scraper on the '
+        'same network.',
         'Use company-research-source for registered boards or discovery-start for public URLs, passing research_id. '
-        'Poll discovery-status until finished. These operations record scraping receipts. If external browser review '
-        'is needed, import verified jobs and record the evidence with company-research-record as described in the guide.',
+        'Poll discovery-status until finished. Only one discovery run can be active and each run shares one time budget, '
+        'so batch a few related URLs per run. These operations '
+        'record scraping receipts. If external browser review is needed, import verified jobs and record the evidence '
+        'with company-research-record as described in the guide.',
+        'Run independent work in parallel, such as careers-page checks, logo sourcing and reviews of different employers, '
+        'but never send concurrent app writes for the same employer. With the CLI, run one operation at a time.',
         'Call company-research with the workspace ID, selected profile ID, research_id and all checked job IDs. '
         'Use its completion blockers to resolve uncertain employer links, verify availability and identify required reviews.',
         'For each verified employer check company-logo-inventory and use company-logo-backfill with official '
         'branding evidence and research_id when its logo is missing. This records attempts and failures. '
+        'If a large or protected home page fails, retry with a smaller official page as the guide describes. '
         'Verify the mark in Jobs and report any gap.',
-        'When more than two distinct vacancies suit the selected profile, compare all of them against the '
-        'confirmed career facts. Read company-best-matches-basis for the verified employer and active profile '
-        'before reviewing. Save exactly two recommendations with company-best-matches, including that basis, '
-        'one compared job ID per vacancy_group_id, and short fit reasons with confirmed fact IDs for each pick. '
-        'Keep unknowns explicit.',
+        'When an employer has more than two distinct vacancies that pass the app’s suitability check, whether or not '
+        'they fit, compare all of them against the confirmed career facts. Read company-best-matches-basis for the '
+        'verified employer and active profile before reviewing. Save exactly two recommendations with '
+        'company-best-matches, including that basis, one compared job ID for every vacancy_group_id in the basis, '
+        'and short fit reasons with confirmed fact IDs for each pick. Prefer fitting roles; if fewer than two fit, '
+        'pick the closest roles and say why each is a stretch. Keep unknowns explicit.',
         'Before reporting this shared research task as complete, call company-research-complete with the same '
         'workspace ID, profile ID, research_id and all checked job IDs. The app rechecks each covered company’s full current inventory, '
         'source receipts and logo outcomes. Require a successful response with completion.ready true. '
         'Report completion.gaps and coverage_complete honestly, including on success. '
         'Otherwise report incomplete research and its specific blockers.',
+        'Report every eligible role if requested by the user or workspace rules. Otherwise, '
+        'present fitting roles by company, all of them when 10 or fewer fit; otherwise 10. Seat any saved highlights '
+        'first, labelling a highlight that is not a fitting role as a stretch. Then add the strongest remaining role '
+        'of each distinct role type drawn from the profile’s target roles, such as a different function or '
+        'specialty rather than a near-duplicate title, ranked by fit, and fill any remaining places by fit. State how '
+        'many other fitting roles were omitted and that they remain in Jobs. This limits only what you present; every '
+        'checked job ID still goes to company-research and company-research-complete.',
+        'Report the research_id; for each company, its presented roles with original links, fit reasons and unknown '
+        'requirements, any saved highlights and the omitted count; companies skipped and why; any shortfall below '
+        'five; and the source and logo gaps.',
         'Keep this request to job research.',
     ]
     return {'workspace_id': service.w.workspace_id, 'workspace': str(service.w.path),

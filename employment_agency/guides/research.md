@@ -18,8 +18,10 @@ generate a fresh handoff. This workflow authorizes job research only.
    change. Never copy tokens, credentials or private facts into a public guide.
 3. Before each research request, including follow-ups, GET `/api/company-avoid`
    and verify `result.workspace`. Resolve any failed or mismatched lookup
-   before opening job sources. Skip active cooldowns, verified aliases and
-   companies already presented. Prioritize employers with no prior submissions.
+   before opening job sources. Skip employers in active cooldown, including
+   their verified aliases, and companies already presented in this conversation
+   or excluded by the user. Prioritize employers with no prior submissions;
+   previously applied employers with free slots may fill a shortfall.
 4. Call `company-research-start` with
    `{"workspace_id":"WORKSPACE_ID","profile_id":"PROFILE_ID"}`.
    Retain `result.id` as `RESEARCH_ID`. Start a new task for each new research
@@ -37,10 +39,25 @@ need no input file. Quote interpreter and workspace paths that contain spaces.
 
 ## Check employers and scrape sources
 
+A role fits when it matches the profile's target roles and confirmed career
+facts and meets its location and work-arrangement preferences, including
+remote work where the profile accepts it. The app's suitability check applies
+only the profile's hard limits, so a role it returns is not necessarily a fit.
+Count a company toward the requested number only if it has at least one
+fitting role. Judge fit across every checked company, not only those
+`company-research` ranks; to review one employer, call `company-research` with
+that employer's job IDs.
+
 For every hiring employer, call `company-research-check` with
 `{"name":"HIRING EMPLOYER"}` before targeted fetching. Respect
 `research_eligible` and resolve uncertain employer history. Inspect the official
 careers site and its employer-owned boards; retain the evidence linking them.
+Identify each board from the careers site's links instead of guessing board
+identifiers. Make at most one direct request per board API and let the shared
+scraper retrieve listings. Repeated probing, notably of `apply.workable.com`,
+can trigger HTTP 429 rate limiting for about an hour. Workable's account API
+redirects to that host, so the app's Workable scraper on the same network can
+be blocked too.
 
 Use the shared scraper first:
 
@@ -67,6 +84,15 @@ stops, blocked pages and partial results remain coverage gaps. Review readable
 pages and uncertain listings; do not turn a failed retrieval into "no jobs".
 Source evidence expires after 24 hours for completion. Recheck sources if a
 task remains open beyond that window.
+
+Only one discovery run can be active. A run accepts up to 16 URLs and feeds,
+but they share one 90-second budget, a 500-listing import cap and at most two
+Firecrawl pages, so batch a few related sources per run rather than filling
+all 16. `company-research-source` returns once its board is fetched. Independent work, such as verifying careers pages, finding logo
+sources and reviewing different employers' highlights, can run in parallel
+through the running app. Never send concurrent writes for the same employer.
+With the CLI, run one operation at a time; a second process cannot open the
+workspace.
 
 If the shared scraper cannot extract a listing, use an available browser or
 other authorized tool to inspect the original. Import a verified listing with
@@ -118,22 +144,44 @@ the hiring employer's logo. Inspect the displayed mark in Jobs; preserve the
 initials fallback and report missing, blocked, ambiguous or unsupported assets.
 Existing saved marks must still have valid stored image bytes.
 
+Backfill allows about four seconds per company and reads at most two pages.
+A supplied page URL must be on the employer's own site, with no query string
+or fragment, and not on a job board or applicant-tracking host such as
+greenhouse.io, lever.co, ashbyhq.com, workable.com or smartrecruiters.com; an
+invalid page URL rejects the whole backfill call. Each page must be HTML of at
+most 512 KB that stays on the same host after redirects. It must declare the
+logo in JSON-LD, as an `Organization` or a `JobPosting`'s `hiringOrganization`
+with a matching name, or show it as a named image linking to the same site
+inside its `<header>`. The logo must be a PNG, JPEG, WebP, GIF or
+self-contained SVG file of at most 256 KB, not a favicon. Large home pages
+report "The branding source exceeds its download size limit", and blocked or
+bot-protected pages report "The official branding page could not be safely
+retrieved". Retry with a smaller official page, such as an about, press,
+contact or brand page, or an employer-hosted vacancy page without query
+parameters whose JSON-LD declares `hiringOrganization.logo`. No operation
+previews the normalized PNG's SHA-256 before a logo is saved. A backfill
+result's `sha256` can be reused as `expected_sha256` with that `logo_url`;
+otherwise omit both and let the app choose the declared logo. A mismatch is
+refused.
+
 ## Review recommendations and finalize
 
 Call `company-research` with
 `{"workspace_id":"WORKSPACE_ID","profile_id":"PROFILE_ID","research_id":"RESEARCH_ID","job_ids":["ALL_CHECKED_JOB_IDS"]}`.
-Resolve returned blockers. Show every eligible role grouped by company, with
-original links and unknown requirements; report fewer than five companies and
-any incomplete source coverage.
+Resolve returned blockers. It ranks at most five companies and their suitable
+roles. Judge fit across every checked company as described above, not only
+those five. Completion still covers every checked company.
 
-For an employer with more than two suitable distinct vacancies, call
+For an employer with more than two suitable distinct vacancies, as the app's
+suitability check counts them and whether or not they fit, call
 `company-best-matches-basis` with the workspace, profile and employer IDs.
-Compare the full returned inventory against confirmed facts. Call
-`company-best-matches` with the same IDs, the returned `basis`, one
-`compared_job_ids` entry per `vacancy_group_id`, and exactly two `picks`:
+Compare the full returned inventory against confirmed facts, not only the
+roles you will present. Call `company-best-matches` with the same IDs, the
+returned `basis`, one `compared_job_ids` entry for every `vacancy_group_id` in
+the basis, and exactly two `picks`:
 `{"job_id":"JOB_ID","reason":"Specific supported fit reason","fact_ids":["CONFIRMED_FACT_ID"]}`.
-Retain and present the other eligible roles. These recommendations do not
-choose applications or consume company slots.
+Prefer fitting roles as picks. If fewer than two roles fit, pick the closest
+suitable roles and say in each reason why it is a stretch. These recommendations do not choose applications or consume company slots.
 
 Read `company-research-status` with the workspace and research IDs to inspect
 the recorded source and logo evidence, including checks that found no jobs.
@@ -152,8 +200,35 @@ snapshot confirming its closure; old closed records alone cannot prove a check.
 `completion.coverage_complete: false` means there were source or logo gaps;
 do not describe this as full coverage. Source receipts verify recorded checks,
 not that every vacancy on the internet was found. Visual correctness still
-requires inspecting the displayed logo. Report the task ID, checked companies
-and roles, recommendations, coverage gaps, and completion result.
+requires inspecting the displayed logo.
+
+## Present and report
+
+Follow any explicit request or workspace rule to report every eligible role.
+Otherwise, present fitting roles grouped by company. When 10 or fewer roles fit, present
+all of them. When more fit, present 10: seat any saved highlights first,
+labelling a highlight that is not a fitting role as a stretch; then add the
+strongest remaining role of each distinct role type, ranked by fit; then fill
+any remaining places by fit. Derive role types from the profile's target
+roles, such as different functions or specialties (for a software profile:
+backend, cloud, data, security or engineering management), and avoid
+near-duplicate titles. State how many other fitting roles were omitted and that
+they remain in Jobs.
+
+This limit applies only to what you present. Pass every checked job ID to
+`company-research` and `company-research-complete`, and compare every vacancy
+group in the basis for highlights.
+
+Report:
+
+- the research task ID and completion result, with `completion.gaps` and
+  `coverage_complete`;
+- for each company, the presented roles with original links, locations, fit
+  reasons and unknown requirements such as eligibility, sponsorship, pay or
+  availability, any saved highlights and the omitted count;
+- companies skipped and why, and any shortfall below the requested number;
+- sources checked, including failed, partial or blocked coverage, and logo
+  gaps.
 
 Do not draft applications, send messages, upload documents, submit, pay, or
 schedule work from this research handoff.

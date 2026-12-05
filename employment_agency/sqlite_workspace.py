@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import stat
 
 from .store import atomic, digest
 from .workspaces import inside, settings, time_zone
@@ -65,7 +66,9 @@ def section_folder(name):
 def related_records(files, name, item, parent_path):
     if not isinstance(item, dict) or not isinstance(item.get('id'), str):
         return item
-    key = Path(parent_path).stem
+    if name not in ('applications', 'jobs'):
+        return item
+    key = parent_path.rsplit('/', 1)[-1].removesuffix('.json')
     if name == 'applications' and isinstance(item.get('comments'), list):
         for index, comment in enumerate(item['comments']):
             path = f'state/{COMMENTS}/{key}.{index}.json'
@@ -94,13 +97,14 @@ def records(state, existing):
             metadata[name] = value
             continue
         sections.append(name)
+        folder = 'state/' + section_folder(name) + '/'
         seen = set()
         entries = []
         for item in value:
             identifier = item.get('id') if isinstance(item, dict) else None
             if not isinstance(identifier, str) or not identifier:
                 identifier = '_' + digest(serialized(item))
-            base = 'state/' + section_folder(name) + '/' + segment(identifier)
+            base = folder + segment(identifier)
             path = base + '.json'
             occurrence = 0
             while path in seen:
@@ -156,22 +160,31 @@ def snapshot_digest(hashes):
     return digest(serialized(sorted(hashes.items())))
 
 
-def record_paths(root):
-    directory = inside(root, SNAPSHOT_FOLDER)
-    if not directory.exists():
-        return []
-    if not directory.is_dir():
+def snapshot_stamps(root, directory=SNAPSHOT_FOLDER):
+    """Enumerate regular JSON leaves once. Never follow a link into another tree."""
+    folder = inside(root, directory)
+    if not folder.exists():
+        return
+    if not folder.is_dir():
         raise ValueError('The Git snapshot directory is invalid')
-    paths = []
-    for candidate in directory.rglob('*'):
-        relative = candidate.relative_to(root).as_posix()
-        path = inside(root, relative)
-        if path.is_dir():
-            continue
-        if not path.is_file() or path.suffix != '.json':
-            raise ValueError('Unexpected file in the Git snapshot directory')
-        paths.append(relative)
-    return paths
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            name = entry.name
+            if (':' in name or '\\' in name or stat.S_ISLNK(info.st_mode)
+                    or getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise ValueError('Unsafe path in the Git snapshot directory')
+            # Finder adds this metadata when a user opens a directory. A
+            # regular file with this exact name is never a snapshot record.
+            if name == '.DS_Store' and stat.S_ISREG(info.st_mode):
+                continue
+            path = directory + '/' + name
+            if stat.S_ISDIR(info.st_mode):
+                yield from snapshot_stamps(root, path)
+            elif stat.S_ISREG(info.st_mode) and name.endswith('.json'):
+                yield path, (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            else:
+                raise ValueError('Unexpected file in the Git snapshot directory')
 
 
 def read_snapshot(root):
@@ -182,7 +195,7 @@ def read_snapshot(root):
         raise ValueError('Unsupported Git snapshot format')
     hashes = {}
     rows = []
-    for name in record_paths(root):
+    for name, _ in snapshot_stamps(root):
         data = inside(root, name).read_bytes()
         hashes[name] = digest(data)
         if name == METADATA:
@@ -222,6 +235,7 @@ class SQLiteState:
         except sqlite3.Error as exc:
             raise ValueError('Workspace database is unavailable. Restore a verified backup or Git snapshot.') from exc
         self.status = 'pending'
+        self.verified_stamps = {}
         try:
             self.connection.execute('PRAGMA foreign_keys = ON')
             version = self.connection.execute('PRAGMA user_version').fetchone()[0]
@@ -465,12 +479,30 @@ class SQLiteState:
     def read(self):
         return assemble(self.connection.execute('SELECT section, body FROM records ORDER BY section, position'))
 
+    def fields(self):
+        row = self.connection.execute('SELECT body FROM records WHERE path = ?', (METADATA,)).fetchone()
+        return json.loads(row[0])['fields']
+
     def collection(self, name):
         return [
             json.loads(row[0])['record'] for row in self.connection.execute(
                 'SELECT body FROM records WHERE section = ? ORDER BY position', (name,)
             )
         ]
+
+    def record(self, section, identifier):
+        """Read one primary row. Split comments and requirement evidence stay separate."""
+        if not isinstance(identifier, str) or not identifier:
+            raise ValueError('Record not found')
+        path = f'state/{section_folder(section)}/{segment(identifier)}.json'
+        row = self.connection.execute(
+            'SELECT body FROM records WHERE path = ? AND section = ?', (path, section)
+        ).fetchone()
+        if row:
+            item = json.loads(row[0])['record']
+            if item['id'] == identifier:
+                return item
+        raise ValueError('Record not found')
 
     def save(self, state):
         changed_sections = self._save_records(state)
@@ -480,15 +512,15 @@ class SQLiteState:
             self.save_agent_queue(state)
 
     def _save_records(self, state):
-        previous = {
-            path: (section, position, body)
-            for path, section, position, body in self.connection.execute(
-                'SELECT path, section, position, body FROM records'
-            )
-        }
-        updated = records(state, {path: value[1] for path, value in previous.items()})
-        deleted = previous.keys() - updated.keys()
-        changed = [(path, *value) for path, value in updated.items() if previous.get(path) != value]
+        positions = dict(self.connection.execute('SELECT path, position FROM records'))
+        updated = records(state, positions)
+        deleted = {}
+        for path, section, position, body in self.connection.execute('SELECT path, section, position, body FROM records'):
+            if path not in updated:
+                deleted[path] = section
+            elif updated[path] == (section, position, body):
+                del updated[path]
+        changed = [(path, *value) for path, value in updated.items()]
         if not deleted and not changed:
             return set()
         self.connection.executemany('DELETE FROM records WHERE path = ?', [(path,) for path in deleted])
@@ -496,7 +528,7 @@ class SQLiteState:
             'INSERT OR REPLACE INTO records(path, section, position, body) VALUES (?, ?, ?, ?)', changed
         )
         changed_sections = {section for _, section, _, _ in changed}
-        changed_sections.update(previous[path][0] for path in deleted)
+        changed_sections.update(deleted.values())
         if changed_sections & QUEUE_SECTIONS:
             self.save_queue(state)
         self.set_meta('revision', int(self.meta('revision')) + 1)
@@ -513,14 +545,16 @@ class SQLiteState:
         revision = self.meta('revision')
         if not verify and revision == self.meta('published') and self.status == 'current':
             return
-        bodies = dict(self.connection.execute('SELECT path, body FROM records'))
-        desired = {path: digest(body) for path, body in bodies.items()}
-        state = json.loads(bodies[METADATA])['fields']
-        bodies[MANIFEST] = serialized({
+        desired = {path: digest(body) for path, body in self.connection.execute('SELECT path, body FROM records')}
+        def body_for(path):
+            return self.connection.execute('SELECT body FROM records WHERE path = ?', (path,)).fetchone()[0]
+
+        state = json.loads(body_for(METADATA))['fields']
+        manifest = serialized({
             'schema': SNAPSHOT_SCHEMA, 'storage': STORAGE, 'workspace_id': state['workspace_id'],
             'revision': int(revision), 'sha256': snapshot_digest(desired),
         })
-        desired[MANIFEST] = digest(bodies[MANIFEST])
+        desired[MANIFEST] = digest(manifest)
         expected = {
             path: (before, after)
             for path, before, after in self.connection.execute(
@@ -528,11 +562,21 @@ class SQLiteState:
             )
         }
         try:
-            actual = {}
-            for path in [*record_paths(self.root), MANIFEST]:
-                filename = inside(self.root, path)
-                if filename.exists():
-                    actual[path] = digest(filename.read_bytes())
+            actual, stamps = {}, {}
+            # POSIX ctime changes even if a writer restores the old mtime.
+            # Reuse only checksums for untouched files we will neither write
+            # nor delete. Reopen, recovery and explicit verification hash all.
+            cached = self.verified_stamps if not verify and self.status == 'current' and os.name == 'posix' else {}
+            for path, stamp in snapshot_stamps(self.root):
+                if path in desired and cached.get(path) == (stamp, desired[path]):
+                    actual[path] = desired[path]
+                else:
+                    actual[path] = digest((self.root / path).read_bytes())
+                if actual[path] == desired.get(path):
+                    stamps[path] = (stamp, actual[path])
+            filename = inside(self.root, MANIFEST)
+            if filename.exists():
+                actual[MANIFEST] = digest(filename.read_bytes())
             for path in set(actual) | set(expected):
                 if actual.get(path) not in expected.get(path, (None, None)):
                     self.status = 'conflict'
@@ -548,8 +592,9 @@ class SQLiteState:
                 )
             for path in changed:
                 filename = inside(self.root, path)
-                if path in bodies:
-                    atomic(filename, bodies[path], staging=inside(self.root, '.runtime/snapshot'))
+                if path in desired:
+                    body = manifest if path == MANIFEST else body_for(path)
+                    atomic(filename, body, staging=inside(self.root, '.runtime/snapshot'))
                 else:
                     filename.unlink()
             with self.transaction():
@@ -557,6 +602,7 @@ class SQLiteState:
                 self.connection.execute('UPDATE snapshot_files SET before_hash = after_hash WHERE before_hash IS NOT after_hash')
                 self.set_meta('published', revision)
             self.status = 'current'
+            self.verified_stamps = stamps
         except (OSError, ValueError):
             self.status = 'pending'
 

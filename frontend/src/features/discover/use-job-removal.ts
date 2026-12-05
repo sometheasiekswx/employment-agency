@@ -58,9 +58,7 @@ export function useJobRemoval({
   const [drafts, setDrafts] = useState<Record<string, RemovalReasonEditor>>({});
   const [editorKey, setEditorKey] = useState("");
   const revisions = useRef(new Map<string, number>());
-  const confirmed = useRef(
-    new Map(jobs.map((job) => [job.id, job.removals || []])),
-  );
+  const confirmed = useRef(new Map<string, JobRemoval[]>());
   const receipts = useRef(new Map<string, JobRemoval[]>());
   const queues = useRef(new Map<string, Promise<unknown>>());
   const retry = useRef<() => Promise<boolean>>(async () => false);
@@ -138,10 +136,9 @@ export function useJobRemoval({
     return request;
   };
 
-  const jobWithRemoval = (job: Job): Job => ({
-    ...job,
-    removals: overlays[job.id]?.removals || job.removals,
-  });
+  const jobWithRemoval = useCallback((job: Job): Job => overlays[job.id]
+    ? { ...job, removals: overlays[job.id].removals }
+    : job, [overlays]);
 
   const change = async (
     job: Job,

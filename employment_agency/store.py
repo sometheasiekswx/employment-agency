@@ -304,16 +304,27 @@ class Workspace:
             raw = encode({'schema': 3, 'storage': 'sqlite', 'state': state} if self.database else state)
             validate_archive_entries([(ARCHIVE_MANIFEST, 0), ('state.json', len(raw)),
                                       *((name, path.stat().st_size) for name, path in files.items())])
-            data = {'state.json': raw, **{name: path.read_bytes() for name, path in files.items()}}
-            manifest = encode({name: digest(body) for name, body in data.items()})
-            validate_archive_entries([(ARCHIVE_MANIFEST, len(manifest)),
-                                      *((name, len(body)) for name, body in data.items())])
             target.parent.mkdir(parents=True, exist_ok=True)
             out = os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb')
             try:
-                with out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-                    for name, body in data.items():
-                        archive.writestr(name, body)
+                with out, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+                    archive.writestr('state.json', raw)
+                    checksums = {'state.json': digest(raw)}
+                    total = len(raw)
+                    del raw
+                    for name, path in files.items():
+                        sha = hashlib.sha256()
+                        with path.open('rb') as source, archive.open(name, 'w') as member:
+                            while chunk := source.read(128 * 1024):
+                                total += len(chunk)
+                                if total > 1024 * 1024 * 1024:
+                                    raise ValueError('Archive too large')
+                                sha.update(chunk)
+                                member.write(chunk)
+                        checksums[name] = sha.hexdigest()
+                    manifest = encode(checksums)
+                    validate_archive_entries([(ARCHIVE_MANIFEST, len(manifest)),
+                                              *((v.filename, v.file_size) for v in archive.infolist())])
                     archive.writestr(ARCHIVE_MANIFEST, manifest)
             except BaseException:
                 target.unlink(missing_ok=True)
