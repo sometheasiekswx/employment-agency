@@ -49,7 +49,14 @@ const openApplication = async (
   await applicationCard(page, application).waitFor();
 };
 
+async function visitCompany(column) {
+  // Only the section exists until it approaches the viewport.
+  await column.evaluate((node) => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await column.locator("article[data-job-id]").first().waitFor();
+}
+
 module.exports = {
+  visitCompany,
   applicationRoute,
   applicationCard,
   roleCard,

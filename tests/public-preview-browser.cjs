@@ -7,7 +7,7 @@ const AxeBuilder =
 const assert = require("node:assert/strict");
 const { createHash } = require("node:crypto");
 const fs = require("node:fs");
-const { showPanel } = require("./browser-applications.cjs");
+const { showPanel, visitCompany } = require("./browser-applications.cjs");
 
 async function assertCompanyLogo(mark, expectedUrl, base) {
   const image = mark.locator("img");
@@ -171,7 +171,8 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       for (const [companyId, jobs] of jobsByCompany) {
         const column = board.locator(`[data-company-id="employer:${companyId}"]`);
         const company = jobs[0].company;
-        await column.waitFor();
+        await visitCompany(column);
+        assert.equal(await column.locator("article .discover-employer-mark").count(), 0);
         const outcome = logoOutcomes.get(jobs[0].id);
         assert.equal(outcome?.status, "verified", company.name);
         const logoUrl = `/demo/company-logos/${outcome.sha256}.png`;
@@ -203,12 +204,20 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       await page.goto(base + "/discover/" + query);
       await page.locator("article[data-job-id]").first().waitFor();
       assert.equal(await page.locator("article[data-job-id] .discover-employer-mark").count(), 0, query);
-      const ids = await page.locator("article[data-job-id]").evaluateAll((cards) =>
-        cards.map((card) => card.dataset.jobId),
-      );
+      const ids = [];
+      for (const column of await board.locator("[data-company-id]").all()) {
+        await visitCompany(column);
+        assert.equal(await column.locator("article .discover-employer-mark").count(), 0, query);
+        ids.push(...await column.locator("article[data-job-id]").evaluateAll((cards) =>
+          cards.map((card) => card.dataset.jobId),
+        ));
+      }
+      assert.equal(ids.length, roles.length, query);
       assert.deepEqual(new Set(ids), new Set(roles.map(({ id }) => id)), query);
       if (roles === active)
         assert.equal(await page.locator("article").getByText("Sample draft", { exact: true }).count(), active.length);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await board.locator("[data-company-id]").first().locator("article").first().waitFor();
       await page.screenshot({ path: `${evidenceDir}/catalog-${stage}.png` });
     }
     await page.goto(base + "/discover/?view=all");
@@ -324,7 +333,7 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
     await evidence.getByText(primary.requirements[0], { exact: true }).first().waitFor();
     assert.equal(
       await evidence
-        .getByRole("button", { name: /I have this skill|Add evidence/ })
+        .getByRole("button", { name: /I have this skill|Add evidence|Confirm for this job only/ })
         .count(),
       0,
       "Public preview shows evidence without offering career fact mutations",
@@ -409,6 +418,7 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       firstTab.goto(base + "/discover/?view=all"),
       secondTab.goto(base + "/discover/?view=all"),
     ]);
+    await visitCompany(secondTab.locator(`[data-company-id="employer:${secondary.company.id}"]`));
     await Promise.all([choice(primary, firstTab).waitFor(), choice(secondary, secondTab).waitFor()]);
     for (const [job, tab] of [[primary, firstTab], [secondary, secondTab]]) {
       await choice(job, tab).click();
@@ -423,6 +433,7 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
     }
     await shared.close();
 
+    await visitCompany(board.locator(`[data-company-id="employer:${secondary.company.id}"]`));
     await assess(secondary).click();
     assert.equal(
       await inspector

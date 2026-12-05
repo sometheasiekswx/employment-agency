@@ -12,13 +12,17 @@ const AxeBuilder =
 
 const base = process.env.TEST_URL;
 const visitor = "Demo Visitor Privacy Check 71294";
+const { visitCompany } = require("./browser-applications.cjs");
+const companyColumn = (page, job) =>
+  page.locator(`[data-company-id="employer:${job.company.id}"]`);
 
-async function prepare(page, role) {
+async function prepare(page, job) {
   await page
     .getByRole("navigation", { name: "Workspace sections" })
     .locator('a[href="/discover/"]')
     .click();
-  await page.getByRole("button", { name: role, exact: true }).click();
+  await visitCompany(companyColumn(page, job));
+  await page.getByRole("button", { name: roleName(job), exact: true }).click();
   const inspector = page.locator(".discover-inspector");
   await inspector
     .getByRole("button", { name: "Prepare application", exact: true })
@@ -53,10 +57,7 @@ async function documents(page, snapshot, [baseline, imported]) {
       .waitFor();
     const master = page.getByRole("link", { name: "View demo master PDF" });
     assert.equal(await master.getAttribute("href"), snapshot.demo_resume.pdf);
-    const editor = await prepare(
-      page,
-      roleName(baseline),
-    );
+    const editor = await prepare(page, baseline);
     assert.equal(
       await editor.getByRole("textbox", { name: "CV draft" }).inputValue(),
       snapshot.demo_resume.text.trim(),
@@ -116,7 +117,7 @@ async function documents(page, snapshot, [baseline, imported]) {
   await page
     .getByRole("button", { name: "Use this résumé", exact: true })
     .click();
-  const editor = await prepare(page, importedRole);
+  const editor = await prepare(page, imported);
   const cv = editor.getByRole("textbox", { name: "CV draft" });
   assert.match(await cv.inputValue(), new RegExp(visitor + ".*", "s"));
   await cv.fill((await cv.inputValue()) + "\nEdited in the current tab.");
@@ -312,6 +313,7 @@ async function main() {
         await tab.close();
       }
     }
+    await visitCompany(companyColumn(page, job));
     await followSourceInNewTab(listing, advertUrl, "Live job advert");
     await role.click();
     await page.waitForURL((url) => url.searchParams.has("opportunity"));
