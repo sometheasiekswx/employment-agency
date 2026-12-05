@@ -522,12 +522,6 @@
   height: 100%;
   object-fit: contain;
 }
-:root:not([data-theme="light"]) .discover-employer-mark:has(> img[data-logo-ink="dark"]),
-:root[data-theme="light"] .discover-employer-mark:has(> img[data-logo-ink="light"]) {
-  background: var(--ink);
-  border-radius: 2px;
-  box-shadow: 0 0 0 2px var(--ink);
-}
 
 .discover-card-location {
   min-width: 0;
