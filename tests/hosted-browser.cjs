@@ -75,11 +75,11 @@ const {
   await page
     .getByRole("heading", { name: "Software Engineer · Fictional Systems" })
     .waitFor();
-  // Earlier save notices can cover the next action at the bottom of the page.
-  const savedNotices = page.locator(".notification-card:not([inert])").filter({ hasText: /^Saved\.$/ });
-  while (await savedNotices.count()) {
-    await savedNotices.last().getByRole("button", { name: "Dismiss notification", exact: true }).click();
-  }
+  // Hover pauses the timer. Let old notices finish exiting before checking
+  // the new one, without racing a click against their automatic dismissal.
+  const savedNotices = page.locator(".notification-card").filter({ hasText: /^Saved\.$/ });
+  await page.mouse.move(0, 0);
+  await savedNotices.first().waitFor({ state: "detached" });
   const [prepared] = await Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/api/local-package")),
     page.getByRole("button", { name: "Prepare application", exact: true }).click(),
