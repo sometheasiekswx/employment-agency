@@ -1,6 +1,6 @@
 # Connected applications
 
-The connected application agent runs in the local SQLite app. The role workspace shows **Apply for me** when it detects a ChatGPT-signed-in Codex runtime and an available channel for that role. **Apply later** adds a role to **To apply**. Open the pending role to apply yourself or start the connected agent for that role. **Copy agent instructions** copies the handoff for the whole pending queue, including roles outside the current filter or page. Saving and copying leave submission authority with the user.
+The connected application agent runs in the local SQLite app. The role workspace shows **Apply for me** when it detects a ChatGPT-signed-in Codex runtime and an available channel for that role. **Apply later** adds a role to **To apply**. Open the pending role to apply yourself or start the connected agent for that role. **Copy AI application prompt** copies the handoff for the whole pending queue, including roles outside the current filter or page. Saving and copying leave submission authority with the user.
 
 ## Starting and returning to a run
 

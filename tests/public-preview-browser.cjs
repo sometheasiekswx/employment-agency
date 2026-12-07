@@ -188,9 +188,13 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
         const compared = jobs.filter((job) => !removed.includes(job) && !submitted.includes(job));
         assert.equal(picks.length, compared.length > 2 ? 2 : 0, company.name);
         assert.deepEqual(displayedIds.slice(0, picks.length), picks.map(({ job_id }) => job_id));
-        assert.equal(await column.locator(".discover-match-reason").count(), picks.length);
-        for (const { job_id, reason } of picks)
-          assert.equal(await column.locator(`[data-job-id="${job_id}"] .discover-match-reason`).innerText(), reason);
+        for (const { job_id, reason } of picks) {
+          await visitCompany(column);
+          await column.locator(`[data-job-id="${job_id}"] .discover-card-open`).click();
+          await page.locator(".discover-inspector").getByText(reason, { exact: true }).waitFor();
+          await page.getByRole("button", { name: "Close opportunity details", exact: true }).click();
+          await page.locator(".discover-inspector").waitFor({ state: "detached" });
+        }
       }
       assert.deepEqual(decoded, verifiedLogoUrls);
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -695,6 +699,7 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
       );
       await page.keyboard.press("Escape");
       await page.goto(base + "/discover/?view=all");
+      await page.locator(".discover-filters > summary").click();
       await page
         .getByRole("button", { name: `Removed (${removed.length + 1})`, exact: true })
         .waitFor();
@@ -731,6 +736,7 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
           exact: true,
         })
         .click();
+      await page.locator(".discover-filters > summary").click();
       await page
         .getByRole("button", { name: "Show available roles", exact: true })
         .click();

@@ -21,11 +21,59 @@
 }
 .discover-toolbar {
   position: relative;
+  flex-wrap: wrap;
+  padding-block-end: 10px;
+  margin-bottom: 22px;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 18px;
+}
+.discover-screen .discover-views[hidden],
+.discover-screen .discover-summary:empty {
+  display: none;
+}
+.discover-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.discover-search-and-filters {
+  display: contents;
+}
+/* In the narrow sidebar layout, navigation and search each have their own row. */
+.discover-screen .discover-toolbar[data-stacked] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+  gap: 10px;
+}
+.discover-toolbar[data-stacked] .discover-toolbar-actions {
+  display: contents;
+}
+.discover-toolbar[data-stacked] .discover-views {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.discover-toolbar[data-stacked] .agent-instructions {
+  justify-self: end;
+}
+.discover-toolbar[data-stacked] .discover-search-and-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  grid-column: 1 / -1;
+}
+.discover-toolbar[data-stacked] .discover-local-search {
+  max-width: none;
+  min-height: 44px;
+}
+.discover-toolbar[data-stacked] .discover-filters > summary,
+.discover-screen .discover-toolbar[data-stacked] .agent-instructions-control > button {
+  min-height: 44px;
+}
+.discover-screen .discover-toolbar[data-stacked] .discover-local-search button {
+  min-height: 42px;
 }
 .discover-screen .discover-views {
-  flex: 1;
+  flex: 1 0 auto;
   gap: 2px;
 }
 .discover-views .discover-view-button {
@@ -42,9 +90,8 @@
   font-weight: 600;
   transition: none;
 }
-.discover-screen .discover-refresh,
 .discover-filters > summary {
-  min-height: 36px;
+  min-height: 40px;
   padding: 7px 11px;
   border: 1px solid var(--line);
   border-radius: 7px;
@@ -83,7 +130,10 @@
   top: calc(100% + 6px);
   right: 0;
   width: min(340px, 100%);
-  padding: 6px 18px 18px;
+  padding: 14px 18px;
+  max-block-size: min(32rem, 65dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--discover-card);
@@ -92,6 +142,26 @@
 .discover-screen .discover-filter-panel label {
   margin: 14px 0;
   color: var(--discover-muted);
+}
+.discover-filter-panel .discover-result-count {
+  margin: 0 0 8px;
+  padding-block-end: 10px;
+  border-bottom: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+}
+.discover-filter-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 10px;
+}
+.discover-screen .discover-filter-actions button {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
 }
 .discover-filter-panel a {
   display: inline-flex;
@@ -192,112 +262,148 @@
   row-gap: 0;
 }
 .discover-screen .discover-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   min-width: 0;
   max-width: var(--discover-column-max);
-  padding: 0;
   margin: 0;
+  padding: 0;
   border: 0;
-  border-radius: 0;
   background: transparent;
+}
+.discover-column[data-continues] {
+  padding-block-end: 8px;
+}
+.discover-company-check {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding-block: 9px;
+  margin: 0;
+  border-block: 1px solid var(--line);
+  color: var(--warning);
+  font-size: 13px;
+}
+.discover-company-check svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
 }
 .discover-column[data-deferred] {
   position: relative;
 }
 .discover-column > header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  position: relative;
+}
+.discover-company-details {
+  margin: 0;
+}
+.discover-company-details > summary {
+  display: block;
+  padding: 0;
+  border-radius: 5px;
+}
+.discover-company-details > summary::-webkit-details-marker {
+  display: none;
 }
 .discover-column > header h2 {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
+  min-height: 44px;
   margin: 0;
-  font-size: 14px;
+  padding-block: 7px;
+  padding-inline-start: 53px;
+  font-size: 16px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
-.discover-column > header > span {
-  flex-shrink: 0;
-  min-width: 21px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  background: var(--neutral-bg);
+.discover-company-details h2 > svg {
+  flex: none;
+  margin-inline-start: auto;
   color: var(--discover-muted);
-  text-align: center;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+}
+.discover-company-details[open] h2 > svg {
+  transform: rotate(180deg);
+}
+.discover-column > header > .discover-employer-mark {
+  position: absolute;
+  inset-block-start: 7px;
+  pointer-events: none;
+  width: 44px;
+  height: 30px;
+}
+.discover-column > header > .discover-employer-mark:not(:has(img)) {
+  width: 32px;
+  background: var(--neutral-bg);
+  border-radius: 5px;
+  color: var(--ink-soft);
+}
+.discover-column > header:not(:has(> .discover-employer-mark img)) h2 {
+  padding-inline-start: 41px;
+}
+.discover-company-details > p {
+  margin: 0;
+  padding-block-end: 6px;
+  color: var(--discover-muted);
+  font-size: 13px;
+  line-height: 1.5;
 }
 .discover-match-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  color: var(--discover-muted);
-  font-size: 12px;
-  font-weight: 600;
-}
-.discover-more-roles::after {
-  flex: 1;
-  height: 1px;
-  background: var(--line);
-  content: "";
-}
-.discover-match-reason {
-  display: flex;
-  align-items: baseline;
   gap: 6px;
-  margin: 6px 0;
+  margin: 0;
+  padding: 2px 2px 0;
   color: var(--discover-muted);
   font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
+  font-weight: 500;
 }
-.discover-match-reason svg {
-  flex: 0 0 auto;
-  align-self: flex-start;
-  margin-top: 2px;
+.discover-more-roles {
+  margin-top: 6px;
+}
+.discover-match-heading svg {
   color: var(--link);
 }
-.discover-compact-role .discover-match-reason {
-  margin: 3px 12px 8px;
+.discover-match-reason p {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--ink-soft);
 }
 .discover-screen .discover-card {
   position: relative;
-  padding: 15px;
-  margin: 0 0 12px;
-  background: var(--discover-card);
+  padding: 14px;
+  margin: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
+  background: var(--discover-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
 }
 @media (hover: hover) {
-  .discover-screen .discover-card:not(.is-selected):hover {
-    background: var(--surface-raised);
-    border-color: var(--line-strong);
+  .discover-card:not(.is-selected):hover .discover-card-open h3 {
+    color: var(--link);
   }
 }
 .discover-screen .discover-card.is-selected {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border-color: var(--accent-border);
 }
-.discover-card-top {
+.discover-card-details-row {
   display: flex;
-  align-items: start;
-  gap: 10px;
-}
-.discover-card-summary {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+  margin-block: 2px -5px;
 }
 .discover-card-metadata {
+  flex: 1 1 max-content;
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  margin-block-start: 4px;
   font-size: 13px;
 }
 .discover-card-sources {
@@ -333,9 +439,10 @@
 }
 .discover-card-tools {
   display: flex;
-  flex-direction: column;
   flex: none;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
 }
 .discover-removal-reason {
   display: -webkit-box;
@@ -427,23 +534,14 @@
 .discover-screen .discover-icon-button svg {
   transform-origin: center;
 }
-.discover-card-top .discover-icon-button {
+.discover-card-tools .discover-icon-button {
   position: relative;
   z-index: 2;
-  width: 25px;
-  height: 25px;
-  min-height: 25px;
 }
-@media (max-width: 1000px) {
-  .discover-card-tools {
-    /* The larger touch targets can extend into the card padding. */
-    margin-block-start: -9px;
-    margin-inline-end: -9px;
-  }
-  .discover-screen .discover-card-top .discover-icon-button {
+@media (max-width: 1000px), (pointer: coarse) {
+  .discover-card-tools .discover-icon-button {
     width: 44px;
     height: 44px;
-    min-height: 44px;
   }
 }
 .discover-screen .discover-card-open {
@@ -480,24 +578,13 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
-.discover-card-listing {
-  position: relative;
-  z-index: 2;
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  min-height: 28px;
-  color: var(--link);
-  font-size: 12px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
 .discover-card-open h3 {
   margin: 0;
   font-size: 16px;
   line-height: 1.35;
   font-weight: 600;
   letter-spacing: -0.012em;
+  text-wrap: initial;
   overflow-wrap: anywhere;
 }
 .discover-card p {
@@ -553,49 +640,29 @@
   text-underline-offset: 3px;
 }
 .discover-screen .discover-compact-role {
-  padding: 0;
-  margin-block-end: 3px;
-  border-radius: 10px;
-}
-.discover-screen .discover-compact-end {
-  margin-block-end: 16px;
-}
-.discover-compact-layers::before {
-  content: "";
-  position: absolute;
-  pointer-events: none;
-  inset: 100% 13px auto;
-  height: 5px;
-  border: 1px solid var(--line);
-  border-block-start: 0;
-  border-radius: 0 0 7px 7px;
-  background: var(--surface);
-  box-shadow: 0 3px 0 -1px var(--line);
-}
-.discover-screen .discover-compact-role .discover-card-open {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  column-gap: 12px;
+  gap: 0 8px;
+  padding: 4px 10px 4px 12px;
+}
+.discover-compact-role .discover-card-details-row {
+  margin: 0;
+}
+.discover-compact-role .discover-card-sources {
+  grid-column: 1 / -1;
+}
+.discover-screen .discover-compact-role .discover-card-open {
   min-height: 44px;
-  padding: 8px 12px;
 }
 .discover-compact-role .discover-card-open h3 {
-  grid-column: 1;
-  margin: 0;
   font-size: 0.875rem;
 }
 .discover-compact-role .discover-card-location {
-  grid-column: 1;
+  display: block;
   margin-block-start: 2px;
   font-size: 0.75rem;
   line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.discover-compact-role .discover-card-open > svg {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  color: var(--discover-muted);
 }
 .discover-screen .discover-employer-filter {
   display: inline-flex;
@@ -619,26 +686,18 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.discover-card-fit {
-  display: grid;
-  gap: 0.2rem;
-  margin-top: 0.625rem;
-  padding-top: 0.625rem;
-  border-top: 1px solid var(--line);
-}
-.discover-card-fit p {
-  margin: 0;
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-.discover-card-fit .discover-card-check {
+.discover-card .discover-card-check {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 0.4rem;
+  margin: 4px 0 0;
   color: var(--warning);
+  font-size: 0.75rem;
 }
 .discover-card-check svg {
   flex: none;
+  align-self: flex-start;
+  margin-block-start: 2px;
 }
 .discover-screen .discover-inspector {
   position: relative;
@@ -819,6 +878,25 @@
 p.discover-capacity-note {
   color: var(--warning);
   font-size: 0.8125rem;
+}
+.discover-screen .discover-attempt-link {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--link);
+  font-size: 13px;
+}
+.discover-attempt-link:hover {
+  text-decoration: underline;
+}
+@media (pointer: coarse) {
+  .discover-screen .discover-attempt-link { min-height: 44px; }
 }
 
 .discover-source-label {
@@ -1102,10 +1180,11 @@ p.discover-capacity-note {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  min-height: 46px;
+  min-height: 40px;
   padding: 0 0 0 12px;
-  width: min(480px, 100%);
-  margin: 0 0 8px;
+  flex: 1 1 10rem;
+  max-width: 21rem;
+  margin: 0;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--discover-card);
@@ -1121,13 +1200,13 @@ p.discover-capacity-note {
 .discover-local-search input[type="search"] {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
+  min-height: 38px;
   margin: 0;
   padding: 0;
   border: 0;
   outline: none;
   background: transparent;
-  font-size: max(16px, 1rem);
+  font-size: 0.875rem;
 }
 .discover-local-search input::-webkit-search-cancel-button {
   appearance: none;
@@ -1201,15 +1280,12 @@ p.discover-capacity-note {
   .discover-inspector-company .discover-status {
     font-size: 11px;
   }
-  .discover-refresh {
-    font-size: 0 !important;
-  }
 }
 @media (max-width: 900px) {
   .discover-controls {
     display: block;
     position: relative;
-    margin-block-end: 4px;
+    margin-block-end: 14px;
   }
   .discover-screen .discover-toolbar {
     flex-wrap: wrap;
@@ -1292,10 +1368,6 @@ p.discover-capacity-note {
       color: var(--ink);
     }
   }
-  .discover-screen[data-searching="true"] .discover-filters,
-  .discover-screen[data-searching="true"] .discover-tools-trigger {
-    visibility: hidden;
-  }
   .discover-filter-panel,
   .discover-secondary-actions:not([hidden]) {
     max-block-size: min(32rem, 65dvh);
@@ -1315,16 +1387,6 @@ p.discover-capacity-note {
     border-radius: 10px;
     background: var(--discover-card);
     box-shadow: var(--shadow);
-  }
-  .discover-screen .discover-mobile-refresh {
-    justify-self: start;
-    min-height: 44px;
-    border-color: var(--line);
-    background: transparent;
-    color: var(--ink);
-  }
-  .discover-screen .discover-mobile-refresh:hover {
-    background: var(--surface-hover);
   }
   .discover-secondary-actions .agent-queue-progress {
     margin: 0;
@@ -1361,17 +1423,8 @@ p.discover-capacity-note {
     overflow-y: visible;
     padding: 2px;
   }
-  .discover-column > header {
-    margin-bottom: 12px;
-  }
   .discover-screen .discover-column {
     max-width: none;
-  }
-  .discover-screen .discover-card {
-    padding: 15px;
-  }
-  .discover-screen .discover-compact-role {
-    padding: 0;
   }
   .discover-card-open h3 {
     font-size: 17px;
@@ -1379,7 +1432,11 @@ p.discover-capacity-note {
   .discover-card p {
     font-size: 13px;
   }
+  .discover-local-search input[type="search"] {
+    font-size: 1rem;
+  }
   .discover-local-search {
+    max-width: none;
     width: 100%;
     margin: 8px 0 4px;
   }

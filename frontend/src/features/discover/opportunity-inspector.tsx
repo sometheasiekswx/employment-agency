@@ -16,7 +16,6 @@ import {
 import { animate, type AnimationOptions } from "motion";
 import {
   Bookmark,
-  CircleMinus,
   RotateCcw,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +24,7 @@ import {
   MapPin,
   ShieldCheck,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { CompanyMark, employerLogo } from "./company-mark";
@@ -153,6 +153,7 @@ interface InspectorProps {
   pendingRestricted?: boolean;
   pendingCapacity?: string;
   row: RankedJob;
+  recommendation?: string;
   application?: Application;
   facts: Fact[];
   timezone: string;
@@ -230,6 +231,7 @@ function CopyJobReference({ job }: { job: RankedJob["job"] }) {
 
 export function OpportunityInspector({
   row,
+  recommendation,
   application,
   facts,
   timezone,
@@ -794,6 +796,12 @@ export function OpportunityInspector({
               </span>
             </p>
             <p className="discover-inspector-salary">{advertisedSalary(job)}</p>
+            {recommendation && (
+              <section className="discover-evidence-section discover-match-reason">
+                <h3>Why this role is a best match</h3>
+                <p>{recommendation}</p>
+              </section>
+            )}
             {!mobile && preparationNote}
             {hasListingRecord && <CopyJobReference job={job} />}
             <OpportunityCareerEvidence
@@ -986,7 +994,7 @@ export function OpportunityInspector({
                 void onRemove();
               }}
             >
-              <CircleMinus size={17} />
+              <Trash2 size={17} aria-hidden="true" />
             </button>
           )}
         </div>

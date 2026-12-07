@@ -64,6 +64,11 @@ const path = require("node:path");
     const missing = (page) => board(page).getByText("Company highlights need review", { exact: true });
     const stale = (page) => board(page).getByText("Company highlights need a new review", { exact: true });
     const current = (page) => board(page).getByRole("heading", { name: "Best matches for you" });
+    const showDetails = async (page) => {
+      const details = board(page).locator(".discover-company-details");
+      if (await details.getAttribute("open") === null)
+        await details.locator("summary").click();
+    };
     const filter = (page) => page.getByRole("searchbox", { name: "Filter roles" });
     const visibleRoles = (page) => board(page).getByRole("button", { name: /^Assess/ });
     const openJobs = async (page) => {
@@ -88,6 +93,7 @@ const path = require("node:path");
     for (const page of pages) {
       await openJobs(page);
       await selectProfile(page, profile.id);
+      await showDetails(page);
       await missing(page).waitFor();
       assert.equal(await visibleRoles(page).count(), 3);
       await screenshot(page, "missing");
@@ -96,6 +102,7 @@ const path = require("node:path");
       await filter(page).fill(roles[0].title);
       await page.waitForFunction(() => document.querySelectorAll(".discover-card").length === 1);
       await page.getByRole("button", { name: "Clear search" }).click();
+      await showDetails(page);
       await missing(page).waitFor();
       assert.equal(await visibleRoles(page).count(), 3);
     }
@@ -121,6 +128,7 @@ const path = require("node:path");
       await board(page).getByRole("heading", { name: "More roles" }).waitFor();
       await screenshot(page, "current");
       await selectProfile(page, secondProfile.id);
+      await showDetails(page);
       await missing(page).waitFor();
       assert.equal(await current(page).count(), 0);
       await selectProfile(page, profile.id);
@@ -131,6 +139,7 @@ const path = require("node:path");
     await expectBlocked("company_highlights_stale");
     for (const page of pages) {
       await openJobs(page);
+      await showDetails(page);
       await stale(page).waitFor();
       assert.equal(await current(page).count(), 0);
       assert.equal(await visibleRoles(page).count(), 3);

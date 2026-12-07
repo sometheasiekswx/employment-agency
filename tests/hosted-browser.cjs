@@ -96,7 +96,7 @@ const {
   await assess.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "To apply", exact: true }).click();
   await assess.waitFor();
-  assert.equal(await page.getByRole("button", { name: "Copy agent instructions", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Copy AI application prompt", exact: true }).count(), 0);
   await page.getByRole("button", { name: "Remove from To apply · Software Engineer", exact: true }).click();
   await page.getByRole("region", { name: "Notifications" }).getByText("Role removed from To apply.", { exact: true }).waitFor();
   await assess.waitFor({ state: "detached" });

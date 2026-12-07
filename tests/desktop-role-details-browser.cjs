@@ -226,6 +226,7 @@ const viewports = [
           .getByRole("group", { name: "Opportunity views" })
           .getByRole("button", { name: "Jobs", exact: true })
           .click();
+        await page.locator(".discover-filters > summary").click();
         await page.getByRole("button", { name: /^Removed \(\d+\)$/ }).click();
         await inspect(removedTitle).waitFor();
         await page

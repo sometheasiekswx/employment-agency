@@ -151,13 +151,22 @@ const expectedTitles = (source) =>
       assert.equal(params.has("source"), false);
     };
 
+    async function checkBoardTotal(text) {
+      const summary = page.locator(".discover-filters > summary");
+      const total = page.locator(".discover-filters .discover-result-count").filter({ hasText: text });
+      await summary.click();
+      await total.waitFor();
+      await summary.click();
+      await total.waitFor({ state: "hidden" });
+    }
+
     await page.goto(base + "/discover/?view=to-apply");
-    await page.locator(".discover-result-count").filter({ hasText: "53 roles" }).waitFor();
+    await checkBoardTotal("53 roles");
     assert.equal(await page.locator(".result-pages").count(), 0);
     // An old shared link still opens its batch. Searching spans the whole queue.
     await page.goto(base + "/discover/?view=to-apply&offset=50");
     await fullQueue.waitFor();
-    await page.locator(".discover-result-count").filter({ hasText: "3 roles" }).waitFor();
+    await checkBoardTotal("3 roles");
     assert.ok(
       expectedTitles("To apply").length >
         (await page.getByRole("heading", { name: /^Atlas / }).count()),
@@ -247,7 +256,7 @@ const expectedTitles = (source) =>
     await fullQueue.waitFor();
     assert.equal(new URL(page.url()).searchParams.get("offset"), "50");
     await fullQueue.click();
-    await page.locator(".discover-result-count").filter({ hasText: "53 roles" }).waitFor();
+    await checkBoardTotal("53 roles");
     assert.equal(new URL(page.url()).searchParams.has("offset"), false);
 
     await page.goto(

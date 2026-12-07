@@ -114,8 +114,8 @@ function ProfileContext({
             <dd>{profile?.seniority.join(", ") || "Not specified"}</dd>
           </div>
         </dl>
+        {children}
       </details>
-      {children}
     </div>
   );
 }
@@ -540,10 +540,6 @@ export function Shell({ children }: { children: ReactNode }) {
                 onNavigate={guardedNavigation}
               >
                 <Plus className="workspace-add-icon" aria-hidden="true" />
-                <Sparkles
-                  className="workspace-add-decoration"
-                  aria-hidden="true"
-                />
                 <span>Add opportunities</span>
               </Link>
             )}

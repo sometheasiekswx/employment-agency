@@ -74,8 +74,10 @@ const {
     await page
       .getByRole("combobox", { name: "Location", exact: true })
       .selectOption("Toronto");
+    const filteredTotal = page.getByText("2 roles · 2 companies", { exact: true });
+    await filteredTotal.waitFor();
     await page.locator(".discover-filters summary").click();
-    await page.getByText("2 roles · 2 companies", { exact: true }).waitFor();
+    await filteredTotal.waitFor({ state: "hidden" });
     await tab("Submitted", 1).click();
     await selectApplication(page, fixture.sent);
     await card(fixture.sent).waitFor();
@@ -92,7 +94,9 @@ const {
     );
     await page.screenshot({ path: "output/playwright/queues/submitted.png" });
     await workbench(page).getByRole("button", { name: "Close opportunity details" }).click();
+    await page.locator(".discover-filters > summary").click();
     await page.getByLabel("Include earlier review queues").check();
+    await page.locator(".discover-filters > summary").click();
     await tab("Submitted", 2).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("location"), "Toronto");
     assert.equal(
@@ -111,7 +115,9 @@ const {
       3,
       "earlier queues never resurrect submitted siblings",
     );
+    await page.locator(".discover-filters > summary").click();
     await page.getByLabel("Include earlier review queues").uncheck();
+    await page.locator(".discover-filters > summary").click();
 
     await openApplication(page, base, fixture.declined, "activity");
     await tab("Removed", 1).waitFor();
@@ -179,7 +185,7 @@ const {
           await new AxeBuilder({ page })
             .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
             .analyze()
-        ).violations.map((v) => v.id),
+        ).violations.map(({ id, nodes }) => ({ id, elements: nodes.map(({ html }) => html) })),
         [],
       );
       fs.mkdirSync("output/playwright/queues", { recursive: true });

@@ -1,13 +1,16 @@
 # Changelog
 
-## After 0.8.0 — current main
+## 0.9.0 — 7 December 2026
 
-These source updates are newer than the tagged 0.8.0 wheel. Private installed builds require an explicit upgrade.
+This release uses SQLite schema 7. For an existing private workspace, export a backup and verify a restored copy before upgrading. [Upgrade and recovery](docs/running-locally.md#existing-environments-and-upgrades)
 
+- Discover groups individual role cards under each company. View listing, Remove and Apply later are always visible where available. Filters holds the board totals, and role details show the reasons for recommended matches.
+- The narrow tablet sidebar layout pairs search with Filters beneath the view tabs. On phones and tablets, the floating navigation dock keeps all five destinations within reach.
+- Jobs and To apply have separate AI prompt copy buttons. A temporary notification confirms a successful copy without moving the toolbar.
 - Opportunities scrolls continuously. Jobs displays at most ten matching listings per company and fills openings after decisions. History and the listing editor load smaller result sets. The local board defers descriptions and document validation until needed, and reuses compressed overviews, rankings and indexed history.
 - Greenhouse placeholders fall back to the opening ID or the verified posting. The app can repair old placeholder groups, record attachment errors without reversing a submission, and confirm requirements for a single job.
 - Logo backfill can replace a mistaken image after verifying the current checksum, the official source and the selected replacement checksum. The previous image and its provenance are retained.
-- Copy agent instructions present at most 10 fitting roles per company, seating saved highlights first and varying the rest by role type, and report how many were omitted. Completion still covers every checked job. The handoff judges fit against the profile's target roles and confirmed facts, explains when highlights are required, warns against repeated job-board probing and documents logo retrieval limits. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
+- The AI research prompt asks for at most 10 fitting roles per company in the presented shortlist, with saved highlights first, a mix of role types, and a count of omitted roles. Completion still covers every checked job. The handoff judges fit against the profile's target roles and confirmed facts, explains when highlights are required, warns against repeated job-board probing and documents logo retrieval limits. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
 
 ## 0.8.0 — 30 November 2026
 

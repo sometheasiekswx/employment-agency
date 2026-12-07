@@ -19,6 +19,12 @@ const fs = require("node:fs");
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
+    // Replacing a whole document mid-prefetch makes WebKit report a canceled
+    // route request as an access control error.
+    const openPage = async (url) => {
+      await page.waitForLoadState("networkidle");
+      await page.goto(url, { waitUntil: "networkidle" });
+    };
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     const state = (await (await page.request.get(base + "/api/state")).json())
@@ -95,43 +101,46 @@ const fs = require("node:fs");
         name: "Apply later · Backend Engineer",
         exact: true,
       });
-      const [title, removeBox, removeIcon, bookmarkBox, location, status] = await Promise.all([
-        open.locator("h3").evaluate((heading) => {
-          const { top, bottom } = heading.getBoundingClientRect();
-          const lineHeight = parseFloat(getComputedStyle(heading).lineHeight);
-          return { bottom, center: top + lineHeight / 2 };
-        }),
+      const listing = card.getByRole("link", {
+        name: "View listing for Backend Engineer at Bayform Labs",
+        exact: true,
+      });
+      const [cardBox, title, listingBox, removeBox, bookmarkBox, location] = await Promise.all([
+        card.boundingBox(),
+        open.locator("h3").boundingBox(),
+        listing.boundingBox(),
         remove.boundingBox(),
-        remove.locator("svg").boundingBox(),
         bookmark.boundingBox(),
         card.getByText("Singapore · On-site", { exact: true }).boundingBox(),
-        card.getByText("New", { exact: true }).boundingBox(),
       ]);
-      assert.ok(removeBox && removeIcon && bookmarkBox && location && status);
-      assert.ok(Math.abs(title.center - removeIcon.y - removeIcon.height / 2) <= 3,
-        `${width}px: the title's first line aligns with Remove`);
-      assert.ok(Math.abs(removeBox.x - bookmarkBox.x) <= 1 &&
-        bookmarkBox.y >= removeBox.y + removeBox.height,
-        `${width}px: Remove sits above Apply later without overlapping it`);
-      if (width <= 1000)
-        assert.ok([removeBox, bookmarkBox].every((box) => box.width >= 44 && box.height >= 44),
-          `${width}px: both actions have 44px touch targets`);
-      assert.ok(location.y >= title.bottom && status.y >= title.bottom,
-        `${width}px: location and status sit below the title`);
-      if (width === 1440)
-        assert.ok(Math.abs(location.y + location.height / 2 - status.y - status.height / 2) <= 1 &&
-          status.x >= location.x + location.width,
-          "When they fit, the status badge sits beside the location");
+      assert.ok(cardBox && title && listingBox && removeBox && bookmarkBox && location);
+      const actions = [listingBox, removeBox, bookmarkBox];
+      const minimumTarget = width <= 1000 ? 44 : 32;
+      assert.ok(actions.every((box) => box.height >= minimumTarget && box.width >= minimumTarget),
+        `${width}px: each action has a ${minimumTarget}px target`);
+      const rightInset = cardBox.x + cardBox.width - (bookmarkBox.x + bookmarkBox.width);
+      assert.ok(rightInset >= 0 && rightInset <= 24, `${width}px: actions align to the card's right edge`);
+      assert.ok(listingBox.x >= location.x + location.width || listingBox.y >= location.y + location.height,
+        `${width}px: the action row clears the role metadata`);
+      for (let index = 1; index < actions.length; index++) {
+        const previous = actions[index - 1];
+        const current = actions[index];
+        const gap = current.x - (previous.x + previous.width);
+        assert.ok(gap >= 0 && gap <= 16 && Math.abs(previous.y - current.y) <= 1,
+          `${width}px: listing, remove and apply later stay together on one line`);
+      }
+      assert.ok(location.y >= title.y + title.height, `${width}px: location sits below the title`);
+      assert.equal(await card.getByText("New", { exact: true }).count(), 0);
     };
     for (const width of [
       320, 390, 768, 900, 901, 930, 1000, 1001, 1024, 1150, 1151, 1280, 1440,
       1920,
     ]) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(base + "/discover/?view=all");
+      await openPage(base + "/discover/?view=all");
       await cloud().waitFor();
       await bounds(`${width}px shortlist`);
-      if ([320, 390, 1440].includes(width)) await checkActionLayout(width);
+      await checkActionLayout(width);
       await cloud().click();
       const inspector = page.locator(".discover-inspector");
       await inspector
@@ -186,7 +195,7 @@ const fs = require("node:fs");
       );
     }
     await page.setViewportSize({ width: 1024, height: 1000 });
-    await page.goto(base + "/discover/?view=all");
+    await openPage(base + "/discover/?view=all");
     await cloud().click();
     await page.setViewportSize({ width: 930, height: 1000 });
     await page
@@ -209,7 +218,7 @@ const fs = require("node:fs");
     await page.waitForURL(base + "/discover/?view=all");
 
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.goto(base + "/discover/?view=saved&location=Berlin");
+    await openPage(base + "/discover/?view=saved&location=Berlin");
     await page
       .getByRole("button", {
         name: "Assess DevOps Engineer at Northglass Works",
@@ -221,8 +230,8 @@ const fs = require("node:fs");
       (await page.locator(".discover-card").boundingBox()).width <= 385,
       "A single company never stretches across the whole workspace",
     );
-    await page.locator(".discover-column h2").evaluate((node) => {
-      node.lastChild.textContent =
+    await page.locator(".discover-company-name").evaluate((node) => {
+      node.textContent =
         "VeryLongEmployerNameWithoutWhitespace".repeat(4);
     });
     await page.locator(".discover-card-open h3").evaluate((node) => {
@@ -269,7 +278,7 @@ const fs = require("node:fs");
       "Long content and enlarged text fit the 320px Light card",
     );
     await page.screenshot({ path: `${output}/long-content-320-light.png` });
-    await page.goto(
+    await openPage(
       base + "/discover/?view=all&q=NoMatchingFictionalOpportunity",
     );
     await page
@@ -362,6 +371,14 @@ const fs = require("node:fs");
       await settle();
       await settle();
       await bounds(label);
+      const separateSurfaces = await page.locator(".discover-card + .discover-card").first().evaluate((next) => {
+        const first = next.previousElementSibling;
+        const cardStyle = getComputedStyle(next);
+        return next.getBoundingClientRect().top - first.getBoundingClientRect().bottom >= 6 &&
+          cardStyle.backgroundColor !== getComputedStyle(next.parentElement).backgroundColor &&
+          parseFloat(cardStyle.borderRadius) > 0;
+      });
+      assert.ok(separateSurfaces, `${label}: adjacent listings have distinct card surfaces and a visible gap`);
       const groups = await page
         .locator(".discover-column")
         .evaluateAll((columns) =>
@@ -422,7 +439,7 @@ const fs = require("node:fs");
       return groups;
     };
     await page.setViewportSize({ width: 1640, height: 1000 });
-    await page.goto(base + "/discover/?view=all");
+    await openPage(base + "/discover/?view=all");
     await cloud().waitFor();
     const desktopGroups = await packedGroups("Uneven desktop city groups");
     for (const group of desktopGroups.slice(0, 4))
@@ -494,7 +511,7 @@ const fs = require("node:fs");
     // Reload the intercepted fixture to restore the original short title.
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 1000 });
-      await page.goto(base + "/discover/?view=all");
+      await openPage(base + "/discover/?view=all");
       await cloud().waitFor();
       const mobileGroups = await packedGroups(`${width}px uneven city groups`);
       for (let index = 1; index < mobileGroups.length; index++) {
@@ -512,20 +529,11 @@ const fs = require("node:fs");
     }
     await cloud().click();
     const mobileInspector = page.locator(".discover-inspector");
-    for (let index = 0; index < 10; index++)
-      await mobileInspector
-        .getByRole("button", {
-          name: "Next opportunity",
-          exact: true,
-        })
-        .click();
     const nextCityJob = layoutState.jobs[10];
-    await mobileInspector
-      .getByRole("heading", {
-        name: nextCityJob.title,
-        exact: true,
-      })
-      .waitFor();
+    for (const next of layoutState.jobs.slice(1, 11)) {
+      await mobileInspector.getByRole("button", { name: "Next opportunity", exact: true }).click();
+      await mobileInspector.getByRole("heading", { name: next.title, exact: true }).waitFor();
+    }
     await mobileInspector
       .getByRole("button", {
         name: "Close opportunity details",

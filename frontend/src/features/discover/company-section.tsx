@@ -1,6 +1,39 @@
 "use client";
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import type { CompanyHighlightReview, RankedJob } from "@/lib/models";
+import { CompanyMark, employerLogo } from "./company-mark";
+
+function CompanyHeading({ name, roles, reviewStatus, open, changeOpen }: {
+  name: string;
+  roles: RankedJob[];
+  reviewStatus?: CompanyHighlightReview["status"];
+  open: boolean;
+  changeOpen: (open: boolean) => void;
+}) {
+  const heading = (
+    <h2>
+      <span className="discover-company-name">{name}</span>
+      {reviewStatus && <ChevronDown size={15} aria-hidden="true" />}
+    </h2>
+  );
+  return (
+    <header>
+      <CompanyMark name={name} logoUrl={roles.map(({ job }) => employerLogo(job)).find(Boolean)} />
+      {reviewStatus ? (
+        <details className="discover-company-details" open={open}
+          onToggle={(event) => changeOpen(event.currentTarget.open)}>
+          <summary aria-label={`Company details for ${name}`} title="Highlight review status">
+            {heading}
+          </summary>
+          <p>{reviewStatus === "stale"
+            ? "Company highlights need a new review" : "Company highlights need review"}</p>
+        </details>
+      ) : heading}
+    </header>
+  );
+}
 
 // Keep one observer for the board. Only the sections crossing the margin
 // render again. There is no scroll handler and no persistent listing cache.
@@ -22,9 +55,13 @@ function observe(section: Element, change: (near: boolean) => void) {
 
 /** Keep the measured space when a company is out of view, including above
  * the reader. Do not construct its cards or load logos until it is nearby. */
-export function CompanySection({ id, name, virtual, initial, selected, estimate, children }: {
+export function CompanySection({ id, name, headingRoles, reviewStatus, queueCompany, continues, virtual, initial, selected, estimate, children }: {
   id: string;
   name: string;
+  headingRoles?: RankedJob[];
+  reviewStatus?: CompanyHighlightReview["status"];
+  queueCompany?: string;
+  continues?: boolean;
   virtual: boolean;
   initial: boolean;
   selected: boolean;
@@ -34,6 +71,7 @@ export function CompanySection({ id, name, virtual, initial, selected, estimate,
   const section = useRef<HTMLElement>(null);
   const [near, setNear] = useState(initial);
   const [focused, setFocused] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const enter = useRef<"first" | "last" | null>(null);
   const observeScroll = virtual && typeof IntersectionObserver !== "undefined";
   const shown = !observeScroll || near || selected || focused;
@@ -53,13 +91,15 @@ export function CompanySection({ id, name, virtual, initial, selected, estimate,
 
   useLayoutEffect(() => {
     if (!shown || !enter.current) return;
-    const buttons = section.current?.querySelectorAll<HTMLElement>("button:enabled, a[href]");
+    const buttons = section.current?.querySelectorAll<HTMLElement>("summary, button:enabled, a[href]");
     buttons?.[enter.current === "last" ? buttons.length - 1 : 0]?.focus();
     enter.current = null;
   }, [shown]);
 
   return (
     <section ref={section} className="discover-column" data-company-id={id}
+      data-queue-company={queueCompany}
+      data-continues={continues || undefined}
       data-deferred={shown ? undefined : "true"}
       aria-label={`${name} opportunities`}
       style={shown ? undefined : { height: `var(--company-height, ${estimate}rem)` }}
@@ -68,7 +108,11 @@ export function CompanySection({ id, name, virtual, initial, selected, estimate,
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       } : undefined}
     >
-      {shown ? children() : (
+      {shown ? <>
+        {headingRoles && <CompanyHeading name={name} roles={headingRoles} reviewStatus={reviewStatus}
+          open={reviewOpen} changeOpen={setReviewOpen} />}
+        {children()}
+      </> : (
         <button type="button" className="visually-hidden"
           onFocus={(event) => {
             // Tabbing in either direction must work across an unmounted section.

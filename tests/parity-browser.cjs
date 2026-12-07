@@ -319,7 +319,9 @@ const crypto = require("node:crypto");
     await page
       .getByRole("button", { name: "Submitted 0", exact: true })
       .waitFor();
+    await page.locator(".discover-filters > summary").click();
     await page.getByLabel("Include earlier review queues").check();
+    await page.locator(".discover-filters > summary").click();
     await page
       .getByRole("button", { name: "Submitted 1", exact: true })
       .waitFor();

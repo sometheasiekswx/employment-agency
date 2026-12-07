@@ -54,13 +54,16 @@ async function assertCurrentSelection(current) {
       fill: css.backgroundColor,
       rgba: Array.from(pixel.getImageData(0, 0, 1, 1).data),
       radius: css.borderRadius,
+      inDock: Boolean(control.closest('[data-dock-expanded="false"] .workspace-nav')) &&
+        matchMedia("(max-width: 900px)").matches,
       underline: getComputedStyle(control.querySelector(".nav-label"), "::after").borderBottomWidth,
       forcedColors: matchMedia("(forced-colors: active)").matches,
       outline: css.outlineStyle,
       border: css.borderStyle,
     };
   });
-  assert.equal(style.radius, "8px", "Selection is an 8px tile");
+  assert.equal(style.radius, style.inDock ? "999px" : "8px",
+    "Selection follows its navigation control shape");
   assert.equal(style.underline, "0px", "Selection does not underline the label");
   const [red, green, blue, alpha] = style.rgba;
   if (style.forcedColors) {
@@ -323,12 +326,13 @@ async function checkCompactNavigation(page, width) {
     `Primary navigation remains within ${width}px`,
   );
   assert.ok(
-    dock.y + dock.height >= height - 1 &&
-      dock.y + dock.height <= height + 1 &&
+    Math.abs(dock.y + dock.height - (height - 10)) <= 1 &&
+      dock.x >= 12 && viewportWidth - dock.x - dock.width >= 12 &&
+      dock.width <= 448 &&
       dock.height <= 96 &&
       navigation.y >= dock.y &&
       navigation.y + navigation.height <= height + 1,
-    `The compact dock sits at the bottom at ${width}px`,
+    `The centered pill dock floats clear of the edges at ${width}px`,
   );
   const links = await primaryBounds(page);
   assert.equal(links.length, 5);

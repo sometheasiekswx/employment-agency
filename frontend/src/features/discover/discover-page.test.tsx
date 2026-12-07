@@ -246,6 +246,14 @@ it("keeps a mobile route query visible and restores focus after escaping search"
   fireEvent.keyDown(input, { key: "Escape" });
   expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Search$/ })).toHaveFocus();
+
+  fixture.query = "q=Backend";
+  rerender(<DiscoverPage />);
+  screen.getByRole("searchbox").focus();
+  fixture.query = "";
+  rerender(<DiscoverPage />);
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^Search$/ })).toHaveFocus();
 });
 
 it("searches every source independently of queue filters, deduplicates roles and opens the current version", async () => {
@@ -459,7 +467,7 @@ it("preserves drafts across panels and asks before leaving the role", async () =
   }
 });
 
-it("keeps profile selection inside Filters while leaving the result count in the workspace", async () => {
+it("reveals profile selection and the current board total together in Filters", async () => {
   fixture.mobile = true;
   const view = render(<DiscoverPage />);
   await screen.findByRole("button", {
@@ -473,8 +481,10 @@ it("keeps profile selection inside Filters while leaving the result count in the
   expect(select.closest("details")).toBe(filters);
   expect(select).not.toBeVisible();
   expect(view.container.querySelector(".discover-summary select")).toBeNull();
-  expect(screen.getByText("2 roles · 2 companies")).toBeVisible();
+  const total = screen.getByText("2 roles · 2 companies");
+  expect(total).not.toBeVisible();
   await userEvent.click(within(filters as HTMLElement).getByText("Filters"));
+  expect(total).toBeVisible();
   expect(select).toBeVisible();
   await userEvent.selectOptions(select, "profile-b");
   expect(fixture.selectProfile).toHaveBeenCalledWith("profile-b");
@@ -682,6 +692,22 @@ it("keeps advertised pay on cards and its complete basis in the inspector", asyn
   ).toBeInTheDocument();
 });
 
+it("opens the saved advert from an application card without an original URL", async () => {
+  fixture.query = "view=applications";
+  const job = fixture.state.jobs[1];
+  fixture.state.applications = [{
+    id: "saved-draft", job_id: job.id, title: job.title, employer: job.employer,
+    status: "draft", comments: [],
+  }];
+  render(<DiscoverPage />);
+  const fallback = await screen.findByRole("button", {
+    name: `View saved listing for ${job.title} at ${job.employer}`,
+  });
+  await userEvent.click(fallback);
+  expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Overview" }))
+    .toHaveAttribute("aria-pressed", "true");
+});
+
 it("shows completed matches immediately when returning to Discover without another request", async () => {
   const first = render(<DiscoverPage />);
   await screen.findByRole("button", {
@@ -714,6 +740,7 @@ it("keeps Refresh matches effective after reusing a completed assessment", async
     name: "Assess Cloud Engineer at Example Cloud",
   });
   fixture.client.action.mockClear();
+  await userEvent.click(screen.getByText("Filters"));
   fireEvent.click(screen.getByRole("button", { name: "Refresh matches" }));
   await waitFor(() => expect(fixture.client.action).toHaveBeenCalledTimes(1));
 });
@@ -806,7 +833,10 @@ it("places the reviewed pair first and keeps the other roles visible after filte
   const cards = () => within(group).getAllByRole("button", { name: /^Assess/ }).map((item) => item.textContent);
   expect(cards()).toEqual(["Integration Engineer", "Platform Engineer", "Cloud Engineer"]);
   expect(within(group).getByText("More roles")).toBeInTheDocument();
-  expect(within(group).getByText("Your Python integration work fits.")).toBeInTheDocument();
+  expect(within(group).queryByText("Your Python integration work fits.")).not.toBeInTheDocument();
+  await userEvent.click(within(group).getByRole("button", { name: "Assess Integration Engineer at Example Cloud" }));
+  expect(await screen.findByText("Your Python integration work fits.")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Close opportunity details" }));
   expect(screen.queryByText("Company highlights need review")).not.toBeInTheDocument();
   expect(within(screen.getByRole("region", { name: "Example Studio opportunities" }))
     .queryByText("Best matches for you")).not.toBeInTheDocument();
@@ -814,7 +844,10 @@ it("places the reviewed pair first and keeps the other roles visible after filte
   fixture.query = "location=Toronto";
   rerender(<DiscoverPage />);
   await waitFor(() => expect(cards()).toEqual(["Integration Engineer", "Cloud Engineer"]));
-  expect(within(group).queryByText("Your cloud delivery fits the platform work.")).not.toBeInTheDocument();
+  await userEvent.click(within(group).getByRole("button", { name: "Assess Cloud Engineer at Example Cloud" }));
+  expect(within(screen.getByRole("dialog")).queryByRole("heading", { name: "Why this role is a best match" }))
+    .not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Close opportunity details" }));
   fixture.profileId = "profile-b";
   rerender(<DiscoverPage />);
   expect(await screen.findByText("Company highlights need review")).toBeInTheDocument();
@@ -828,6 +861,36 @@ it("places the reviewed pair first and keeps the other roles visible after filte
   rerender(<DiscoverPage />);
   await screen.findByRole("button", { name: "Assess Cloud Engineer at Example Cloud" });
   await waitFor(() => expect(screen.queryByText("Company highlights need a new review")).not.toBeInTheDocument());
+});
+
+it("keeps the company review expanded when its virtualized cards leave and reenter view", async () => {
+  let reportIntersection: (entries: { target: Element; isIntersecting: boolean }[]) => void;
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(report: typeof reportIntersection) { reportIntersection = report; }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
+  const company = { id: "example-cloud", name: "Example Cloud", remaining: 2, cooling: false };
+  fixture.state.jobs[0].company = company;
+  fixture.state.jobs.push(...Array.from({ length: 30 }, (_, index) => ({
+    id: `more-${index}`, title: "Cloud Engineer", employer: `Studio ${index}`,
+  })));
+  fixture.state.company_highlight_reviews = [{
+    employer_id: company.id, profile_id: "profile-a", vacancy_count: 3, status: "missing",
+  }];
+  render(<DiscoverPage />);
+  const group = await screen.findByRole("region", { name: "Example Cloud opportunities" });
+  const summary = within(group).getByLabelText("Company details for Example Cloud");
+  await userEvent.click(summary);
+  expect(within(group).getByText("Company highlights need review")).toBeVisible();
+  act(() => {
+    summary.blur();
+    reportIntersection([{ target: group, isIntersecting: false }]);
+  });
+  expect(group).toHaveAttribute("data-deferred", "true");
+  act(() => reportIntersection([{ target: group, isIntersecting: true }]));
+  expect(within(group).getByText("Company highlights need review")).toBeVisible();
 });
 
 it.each([false, true])(
@@ -1819,7 +1882,7 @@ it("keeps generic eligibility reminders in details and actionable cautions on ca
   });
   expect(within(board).queryAllByText(reminder)).toHaveLength(0);
   expect(within(board).getByText(salaryWarning)).toBeVisible();
-  expect(within(board).getByText("1 evidence gap")).toBeVisible();
+  expect(within(board).queryByText("1 evidence gap")).not.toBeInTheDocument();
 
   await userEvent.click(
     within(board).getByRole("button", {
@@ -1827,6 +1890,24 @@ it("keeps generic eligibility reminders in details and actionable cautions on ca
     }),
   );
   expect(within(screen.getByRole("dialog")).getByText(reminder)).toBeVisible();
+  expect(within(screen.getByRole("dialog")).getByText("Missing evidence: Kubernetes")).toBeVisible();
+});
+
+it("shows the company name and visible roles without routine company details", async () => {
+  const source = fixture.state.jobs[0];
+  fixture.state.jobs = Array.from({ length: 14 }, (_, i) => ({
+    ...source, id: `job-${i}`, title: `Role ${i}`,
+  }));
+  const rows = ranked();
+  rows.forEach(({ match }) => { match.unknowns = ["Listing needs a fresh check"]; });
+  fixture.client.action.mockResolvedValue(rows);
+  render(<DiscoverPage />);
+
+  const group = within(await screen.findByRole("region", { name: "Example Cloud opportunities" }));
+  expect(group.getByRole("heading", { name: "Example Cloud" })).toBeVisible();
+  expect(group.getAllByRole("button", { name: /^Assess/ })).toHaveLength(10);
+  expect(group.queryByLabelText("Company details for Example Cloud")).not.toBeInTheDocument();
+  expect(group.queryByText(/matching roles|see the next one|need(s)? a fresh check/i)).not.toBeInTheDocument();
 });
 
 it("shows stored pending choices during a failed ranking, without local endpoints in hosted mode", async () => {
@@ -1913,7 +1994,7 @@ it("preserves the destination on a legacy agent URL and shows unprepared roles u
   expect(route.has("destination")).toBe(false);
 });
 
-it("copies the complete To apply queue from mobile More actions and offers manual copy on denial", async () => {
+it("copies the complete To apply queue from the mobile AI prompts menu and offers manual copy on denial", async () => {
   fixture.mobile = true;
   fixture.state._workspace.agent_queue = true;
   fixture.state.jobs.forEach((job) => { job.saved = true; });
@@ -1954,8 +2035,8 @@ it("copies the complete To apply queue from mobile More actions and offers manua
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");
   clipboard.mockRejectedValueOnce(new Error("Clipboard denied"));
   render(<DiscoverPage />);
-  const more = screen.getByRole("button", { name: "More actions" });
-  expect(screen.queryByRole("button", { name: "Copy agent instructions" })).toBeNull();
+  const more = screen.getByRole("button", { name: "AI prompts" });
+  expect(screen.queryByRole("button", { name: "Copy AI application prompt" })).toBeNull();
   await user.click(more);
   expect(screen.getByText("All To apply (51)")).toBeVisible();
   expect(screen.getByRole("button", { name: /Assess Backend Engineer/ })).toBeVisible();
@@ -1966,7 +2047,7 @@ it("copies the complete To apply queue from mobile More actions and offers manua
   expect(screen.getByRole("button", { name: "Resume" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Stop" })).toBeVisible();
   fixture.client.action.mockClear();
-  const trigger = screen.getByRole("button", { name: "Copy agent instructions" });
+  const trigger = screen.getByRole("button", { name: "Copy AI application prompt" });
   await user.click(trigger);
   const fallback = within(await screen.findByRole("dialog", { name: "Agent instructions" }));
   const prompt = fallback.getByRole("textbox", { name: "Prompt" });
@@ -1977,7 +2058,7 @@ it("copies the complete To apply queue from mobile More actions and offers manua
   expect(prompt).toHaveFocus();
 
   await user.click(fallback.getByRole("button", { name: "Retry" }));
-  expect(await screen.findByText("Agent instructions copied.")).toBeVisible();
+  await waitFor(() => expect(fixture.notify).toHaveBeenCalledWith("Prompt copied to clipboard."));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(trigger).toHaveFocus();
   await user.keyboard("{Escape}");
@@ -2030,7 +2111,7 @@ it("projects a full employer allowance consistently in the Jobs card and inspect
   expect(inspector.getByRole("button", { name: "Apply later" })).toBeEnabled();
 });
 
-it("discards a pending copy response when mobile More actions closes", async () => {
+it("discards a pending copy response when the mobile AI prompts menu closes", async () => {
   fixture.mobile = true;
   fixture.state._workspace.agent_queue = true;
   let finishCopy!: (result: unknown) => void;
@@ -2042,9 +2123,9 @@ it("discards a pending copy response when mobile More actions closes", async () 
   const user = userEvent.setup();
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");
   render(<DiscoverPage />);
-  const more = screen.getByRole("button", { name: "More actions" });
+  const more = screen.getByRole("button", { name: "AI prompts" });
   await user.click(more);
-  await user.click(screen.getByRole("button", { name: "Copy agent instructions" }));
+  await user.click(screen.getByRole("button", { name: "Copy AI research prompt" }));
   await user.keyboard("{Escape}");
   await act(async () => finishCopy({
     workspace: fixture.state._workspace.path,
@@ -2136,22 +2217,22 @@ it("copies the unfiltered To apply prompt directly and rejects an obsolete respo
     const view = render(<DiscoverPage />);
     expect(screen.getByText("All To apply (2)")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Assess Backend Engineer/ })).toBeNull();
-    const trigger = screen.getByRole("button", { name: "Copy agent instructions" });
+    const trigger = screen.getByRole("button", { name: "Copy AI application prompt" });
     await user.click(trigger);
-    expect(await screen.findByText("Agent instructions copied.")).toBeVisible();
+    await waitFor(() => expect(fixture.notify).toHaveBeenCalledWith("Prompt copied to clipboard."));
     await expect(write.mock.results[0].value).resolves.toBe(handoff.text);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(trigger).toHaveFocus();
 
     await user.click(trigger);
     expect(requested.mock.calls).toEqual([[{ all_pending: true }], [{ all_pending: true }]]);
-    expect(screen.getByText("Preparing instructions…")).toBeVisible();
+    expect(trigger).toHaveAttribute("aria-busy", "true");
     fixture.profileId = "profile-b";
     view.rerender(<DiscoverPage />);
     await act(async () => resolveObsolete(handoff));
     expect(write).toHaveBeenCalledTimes(2);
     await expect(write.mock.results[1].value).rejects.toThrow("No current instructions to copy");
-    expect(screen.getByText("The scope changed. Copy again to generate new instructions.")).toBeVisible();
+    expect(fixture.notify).toHaveBeenCalledWith("The scope changed. Copy again to generate new instructions.", "info");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(fixture.run).not.toHaveBeenCalled();
     expect(fixture.replace).not.toHaveBeenCalled();
@@ -2182,7 +2263,7 @@ it("shows a To apply blocker without copying and can open the affected role", as
   const user = userEvent.setup();
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");
   render(<DiscoverPage />);
-  await user.click(screen.getByRole("button", { name: "Copy agent instructions" }));
+  await user.click(screen.getByRole("button", { name: "Copy AI application prompt" }));
   const instructions = within(await screen.findByRole("dialog", { name: "Agent instructions" }));
   expect(instructions.getByRole("alert")).toHaveTextContent("Confirm the actual hiring employer");
   expect(clipboard).not.toHaveBeenCalled();
@@ -2192,13 +2273,36 @@ it("shows a To apply blocker without copying and can open the affected role", as
   expect(screen.queryByRole("dialog", { name: "Agent instructions" })).toBeNull();
 });
 
+it("keeps one employer heading and one shared verification warning in a long saved queue", () => {
+  const template = fixture.state.jobs[0];
+  const blocker = { code: "employer_unresolved", message: "Confirm the actual hiring employer before applying" };
+  fixture.query = "view=to-apply";
+  fixture.state.jobs = Array.from({ length: 13 }, (_, index) => ({
+    ...template, id: `saved-${index}`, title: `Engineer ${index}`, saved: true,
+    application_blocker: blocker,
+  }));
+  const view = render(<DiscoverPage />);
+  expect(screen.getAllByRole("heading", { name: template.employer })).toHaveLength(1);
+  expect(screen.getByText("Confirm the hiring employer for these roles before applying.")).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /^Assess Engineer/ })).toHaveLength(13);
+  expect(screen.getByRole("button", { name: `Assess Engineer 12 at ${template.employer}` }))
+    .toHaveAccessibleDescription(blocker.message);
+
+  fixture.state.jobs = fixture.state.jobs.map((job, i) => i ? job : { ...job, application_blocker: undefined });
+  view.rerender(<DiscoverPage />);
+  expect(screen.queryByText("Confirm the hiring employer for these roles before applying.")).toBeNull();
+  expect(screen.getAllByText(blocker.message)).toHaveLength(12);
+  expect(screen.getAllByText(blocker.message)[0]).toBeVisible();
+});
+
 it("disables application instructions when the To apply queue is empty", () => {
   fixture.state._workspace.agent_queue = true;
   fixture.query = "view=to-apply";
   fixture.client.action.mockResolvedValue({ runs: [] });
   render(<DiscoverPage />);
-  expect(screen.getByText("No roles in To apply")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Copy agent instructions" })).toBeDisabled();
+  const prompt = screen.getByRole("button", { name: "Copy AI application prompt" });
+  expect(prompt).toHaveAccessibleDescription(/Copy an AI instruction prompt.*No roles in To apply/);
+  expect(prompt).toBeDisabled();
 });
 
 it("keeps an open Activity draft when another role's stale bookmark needs employer verification", async () => {

@@ -1311,7 +1311,8 @@ const fs = require("node:fs");
       await card(page, targetJob).waitFor();
       for (const view of ["all", "recommended", "saved"]) {
         await page.goto(`${base}/discover/?view=${view}`);
-        await page.getByRole("status")
+        await page.locator(".discover-filters > summary").click();
+        await page.locator(".discover-filters .discover-result-count")
           .filter({ hasText: /^\d+ roles? · \d+ compan(?:y|ies)$/ })
           .waitFor();
         assert.equal(

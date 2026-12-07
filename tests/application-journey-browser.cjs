@@ -256,8 +256,8 @@ async function verifyNoHorizontalOverflow(page, label) {
     );
     assert.equal(await page.locator(".discover-card input[type=checkbox]").count(), 0);
     assert.equal(await exact(page, "button", "Select").count(), 0);
-    await page.getByText("All To apply (2)", { exact: true }).waitFor();
-    await exact(page, "button", "Copy agent instructions").click();
+    assert.equal(await page.getByText("All To apply (2)", { exact: true }).isVisible(), false);
+    await exact(page, "button", "Copy AI application prompt").click();
     const prompt = exact(page, "dialog", "Agent instructions");
     await prompt.getByRole("alert").getByText(/Clipboard access failed/).waitFor();
     const handoff = await exact(prompt, "textbox", "Prompt").inputValue();
@@ -267,7 +267,7 @@ async function verifyNoHorizontalOverflow(page, label) {
     assert.ok(!handoff.includes(initial.token));
     await page.keyboard.press("Escape");
     await prompt.waitFor({ state: "hidden" });
-    assert.ok(await exact(page, "button", "Copy agent instructions").evaluate((button) => button === document.activeElement));
+    assert.ok(await exact(page, "button", "Copy AI application prompt").evaluate((button) => button === document.activeElement));
     assert.equal(await page.locator(".discover-card input[type=checkbox]").count(), 0);
     assert.deepEqual(
       (await api("agent-application-status", { job_ids: [job.id, second.id] }))

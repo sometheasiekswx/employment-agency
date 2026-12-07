@@ -279,6 +279,7 @@ const { chromium, webkit } = require(
       .locator(".discover-company-name")
       .allTextContents();
     assert.equal(companyNames.at(-1), "Fictional Arrival");
+    await page.locator(".discover-filters > summary").click();
     await page
       .getByRole("button", { name: "Refresh matches", exact: true })
       .click();

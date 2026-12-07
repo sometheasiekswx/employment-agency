@@ -68,7 +68,8 @@ export function useBoardLayout(scope: string, animate: boolean, layout: string) 
       const heights = sections.map((section) => section.getBoundingClientRect().height);
       const ends = Array<number>(columns).fill(0);
       sections.forEach((section, index) => {
-        const id = section.dataset.companyId!;
+        // Long saved queues keep virtualizing in batches, in one column per employer.
+        const id = section.dataset.queueCompany ?? section.dataset.companyId!;
         let column = state.placements.get(id);
         if (column === undefined) {
           column = ends.indexOf(Math.min(...ends));
@@ -76,7 +77,8 @@ export function useBoardLayout(scope: string, animate: boolean, layout: string) 
         }
         section.style.gridColumnStart = String(column + 1);
         section.style.gridRowStart = String(ends[column] + 1);
-        const span = Math.ceil((heights[index] + gap) / row);
+        const sectionGap = section.dataset.continues ? 0 : gap;
+        const span = Math.ceil((heights[index] + sectionGap) / row);
         section.style.gridRowEnd = `span ${span}`;
         if (!section.dataset.deferred)
           section.style.setProperty("--company-height", `${heights[index]}px`);

@@ -169,6 +169,15 @@ type OpportunitySearchSource = Exclude<OpportunitySearchScope, "all">;
 
 export const companyListingLimit = 10;
 
+export function boardLocation(job: Job) {
+  const location = job.location || job.city;
+  if (!location?.includes(",")) return location;
+  return location.split(";").map((place) => {
+    const parts = place.split(",").map((part) => part.trim()).filter(Boolean);
+    return parts.filter((part, index) => part.toLowerCase() !== parts[index - 1]?.toLowerCase()).join(", ");
+  }).join("; ");
+}
+
 export function employerKey(job: Job) {
   if (job.company?.id) return `employer:${job.company.id}`;
   return `listing:${job.employer.trim().normalize("NFKC").toLocaleLowerCase().replace(/\s+/g, " ")}`;
@@ -221,12 +230,10 @@ export function searchOpportunities(
     if (group) group.push({ job });
     else employers.set(key, [{ job }]);
   }
-  const omitted = new Map<string, number>();
   const replacements = new Map<string, Job>();
   for (const [key, listings] of employers) {
     const shown = companyShortlist(listings, selectedId);
     if (shown.length < listings.length) {
-      omitted.set(key, listings.length - shown.length);
       replacements.set(key, listings.find((item) => !shown.includes(item))!.job);
     }
     for (const { job } of shown) matches.set(job.id, { job, sources: ["jobs"] });
@@ -244,7 +251,7 @@ export function searchOpportunities(
     }
   }
   counts.all = matches.size;
-  return { matches, counts, omitted, replacements };
+  return { matches, counts, replacements };
 }
 
 export function filterOpportunities(

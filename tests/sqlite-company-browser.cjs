@@ -64,8 +64,8 @@ const path = require("node:path");
     } finally {
       await fallbackPage.close();
     }
-    const moreActions = page.getByRole("button", { name: "More actions", exact: true });
-    const researchTrigger = page.getByRole("button", { name: "Copy agent instructions", exact: true });
+    const moreActions = page.getByRole("button", { name: "AI prompts", exact: true });
+    const researchTrigger = page.getByRole("button", { name: "Copy AI research prompt", exact: true });
     await moreActions.tap();
     await researchTrigger.tap();
     const prompt = page.getByRole("dialog", { name: "Agent instructions" });
@@ -165,7 +165,7 @@ const path = require("node:path");
     await page.getByRole("button", { name: `Clear company filter: ${linked.employer.name}`, exact: true }).waitFor();
     await moreActions.tap();
     await page.getByText("All To apply (1)", { exact: true }).waitFor();
-    await researchTrigger.tap();
+    await page.getByRole("button", { name: "Copy AI application prompt", exact: true }).tap();
     const instructionsField = prompt.getByRole("textbox", { name: "Prompt" });
     const instructions = await instructionsField.inputValue();
     assert.match(instructions, /^Apply for these exact roles/);
@@ -191,6 +191,7 @@ const path = require("node:path");
     const pausedAdd = await request("save-job", { id: last.id, saved: true });
     assert.equal(pausedAdd.status(), 409);
     assert.equal((await pausedAdd.json()).code, "role_removed");
+    await page.locator(".discover-filters > summary").tap();
     await page.getByRole("button", { name: "Removed (1)" }).click();
     await remainingRole.waitFor();
     await page.getByText("Reason: Company application limit reached", { exact: true }).waitFor();

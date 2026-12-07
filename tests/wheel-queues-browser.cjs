@@ -88,8 +88,10 @@ const {
     await page
       .getByRole("combobox", { name: "Location", exact: true })
       .selectOption("Toronto");
+    const filteredTotal = page.getByText("1 role · 1 company", { exact: true });
+    await filteredTotal.waitFor();
     await page.locator(".discover-filters summary").click();
-    await page.getByText("1 role · 1 company", { exact: true }).waitFor();
+    await filteredTotal.waitFor({ state: "hidden" });
     assert.equal(await role(fixture.active).count(), 1);
     assert.equal(await role(fixture.separate).count(), 0);
 
@@ -150,7 +152,9 @@ const {
 
     await workspace.getByRole("button", { name: "Close opportunity details" }).click();
 
+    await page.locator(".discover-filters > summary").click();
     await page.getByLabel("Include earlier review queues").check();
+    await page.locator(".discover-filters > summary").click();
     await tab("Submitted", 2).waitFor();
     assert.equal(new URL(page.url()).searchParams.get("location"), "Toronto");
     assert.equal(await role(fixture.legacy_sent).count(), 0);

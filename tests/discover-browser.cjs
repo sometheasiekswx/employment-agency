@@ -429,6 +429,7 @@ const fs = require("node:fs");
         body: JSON.stringify({ error: "Simulated assessment failure" }),
       });
     await page.route(base + "/api/rank", rankFailure);
+    await page.locator(".discover-filters > summary").click();
     await page
       .getByRole("button", { name: "Refresh matches", exact: true })
       .click();

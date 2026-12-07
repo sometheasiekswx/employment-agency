@@ -1,7 +1,7 @@
 "use client";
 
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import { Copy, X } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Copy, LoaderCircle, X } from "lucide-react";
 import { TextArea } from "@/components/controls";
 import { useWorkspace } from "@/components/workspace-provider";
 import { WorkspaceChangedError } from "@/lib/api";
@@ -15,7 +15,7 @@ type PromptResult = {
 };
 
 type CopyStatus =
-  | { kind: "busy" | "copied" }
+  | { kind: "busy" }
   | { kind: "blocked" | "manual"; result: PromptResult }
   | { kind: "error"; message: string };
 
@@ -41,6 +41,8 @@ async function copyPrompt(text: Promise<string>) {
 function CopyAgentInstructions({
   contextKey,
   scope,
+  label,
+  showScope = false,
   announceScope,
   empty = false,
   read,
@@ -49,12 +51,15 @@ function CopyAgentInstructions({
 }: {
   contextKey: string;
   scope: string;
+  label: string;
+  showScope?: boolean;
   announceScope?: boolean;
   empty?: boolean;
   read: () => Promise<PromptResult>;
   jobs?: Map<string, Job>;
   onOpen?: (id: string) => boolean;
 }) {
+  const { notify } = useWorkspace();
   const scopeId = useId();
   const titleId = useId();
   const dialogScopeId = useId();
@@ -74,6 +79,10 @@ function CopyAgentInstructions({
   const stale = Boolean(feedback && feedback.context !== context);
   const manual = status?.kind === "manual";
   const open = manual || status?.kind === "blocked" || status?.kind === "error";
+
+  useEffect(() => {
+    if (stale) notify("The scope changed. Copy again to generate new instructions.", "info");
+  }, [notify, stale]);
 
   useLayoutEffect(
     () => () => {
@@ -141,15 +150,23 @@ function CopyAgentInstructions({
           message: "Agent instructions could not be prepared. Try again.",
         });
       } else {
-        report(
-          (await copied) ? { kind: "copied" } : { kind: "manual", result },
-        );
+        const didCopy = await copied;
+        if (request.current !== generation) return;
+        if (didCopy) {
+          setFeedback(undefined);
+          notify("Prompt copied to clipboard.");
+        } else {
+          report({ kind: "manual", result });
+        }
       }
     } catch (error) {
       report({ kind: "error", message: errorMessage(error) });
     }
   }
 
+  const description = `Copy an AI instruction prompt. ${scope}.`;
+  const busy = status?.kind === "busy";
+  const Icon = busy ? LoaderCircle : Copy;
   const result =
     status?.kind === "blocked" || status?.kind === "manual"
       ? status.result
@@ -162,26 +179,23 @@ function CopyAgentInstructions({
           type="button"
           className="secondary"
           aria-describedby={scopeId}
+          title={description}
           disabled={empty}
-          aria-disabled={status?.kind === "busy" || undefined}
+          aria-busy={busy || undefined}
+          aria-disabled={busy || undefined}
           onClick={() => void copy()}
         >
-          <Copy size={15} aria-hidden="true" />
-          Copy agent instructions
+          <Icon size={16} strokeWidth={1.7} aria-hidden="true" />
+          {label}
         </button>
-        <span id={scopeId} aria-live={announceScope ? "polite" : undefined}>
-          {scope}
+        <span className="visually-hidden" id={scopeId} aria-live={announceScope ? "polite" : undefined}>
+          {description}
         </span>
+        {showScope && <span aria-hidden="true">{scope}</span>}
       </div>
-      <div className="agent-instructions-feedback" role="status">
-        {status?.kind === "busy"
-          ? "Preparing instructions…"
-          : status?.kind === "copied"
-            ? "Agent instructions copied."
-            : stale && feedback?.status.kind !== "copied"
-              ? "The scope changed. Copy again to generate new instructions."
-              : ""}
-      </div>
+      <span className="visually-hidden" role="status">
+        {busy ? "Preparing instructions…" : ""}
+      </span>
       {open && (
         <dialog
           ref={dialog}
@@ -290,10 +304,12 @@ function applicationScope(count: number) {
 
 export function ApplicationInstructions({
   pendingIds,
+  showScope,
   jobs,
   onOpen,
 }: {
   pendingIds: string[];
+  showScope: boolean;
   jobs: Map<string, Job>;
   onOpen: (id: string) => boolean;
 }) {
@@ -307,7 +323,9 @@ export function ApplicationInstructions({
         profileId,
         [...pendingIds].sort(),
       ])}
+      label="Copy AI application prompt"
       scope={applicationScope(pendingIds.length)}
+      showScope={showScope}
       announceScope
       empty={!pendingIds.length}
       jobs={jobs}
@@ -335,6 +353,7 @@ export function ResearchInstructions() {
         workspace.workspace_id,
         profileId,
       ])}
+      label="Copy AI research prompt"
       scope={
         profile
           ? `Find 5 more companies · ${profile.name}`

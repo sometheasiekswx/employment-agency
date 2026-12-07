@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { safeUrl } from "@/lib/format";
 
 export function OpportunityListingLink({
@@ -5,20 +6,25 @@ export function OpportunityListingLink({
   children,
   className,
   label,
+  title,
+  fallback,
 }: {
   url?: string;
-  children: string;
+  children: ReactNode;
+  fallback?: ReactNode;
   className?: string;
   label?: string;
+  title?: string;
 }) {
   const href = safeUrl(url);
-  if (!href) return null;
+  if (!href) return fallback ?? null;
 
   return (
     <a
       href={href}
       className={className}
       aria-label={label}
+      title={title}
       target="_blank"
       rel="noopener noreferrer"
     >

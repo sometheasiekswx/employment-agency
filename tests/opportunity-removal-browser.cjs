@@ -202,6 +202,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
     };
     const removed = async (page) => {
       await close(page);
+      await page.locator(".discover-filters > summary").click();
       await page
         .getByRole("button", { name: /^Removed \(\d+\)$/, exact: true })
         .click();
@@ -459,7 +460,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
       await panel(page).waitFor({ state: "hidden" });
       await page.waitForFunction(() =>
         document.activeElement?.matches(
-          ".discover-removed-filter, .removal-feedback button, .discover-views button[aria-pressed='true']",
+          ".discover-filters > summary, .removal-feedback button, .discover-views button[aria-pressed='true']",
         ),
       );
       assert.equal(
@@ -467,6 +468,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
         true,
         "Restoration preserves the bookmark",
       );
+      await page.locator(".discover-filters > summary").click();
       await page
         .getByRole("button", { name: "Show available roles", exact: true })
         .click();
@@ -831,7 +833,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
     await page.waitForFunction(
       () =>
         document.activeElement?.matches(
-          ".discover-removed-filter, .removal-feedback button, .discover-views button[aria-pressed='true']",
+          ".discover-filters > summary, .removal-feedback button, .discover-views button[aria-pressed='true']",
         ),
       null,
       { timeout: 2000 },
@@ -846,6 +848,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
     await assertFits(page, "last-role feedback");
     await page.screenshot({ path: `${output}/desktop-last-role.png` });
     await page.reload();
+    await page.locator(".discover-filters > summary").click();
     await page
       .getByRole("button", { name: `Removed (${ids.length})`, exact: true })
       .click();
@@ -1011,7 +1014,7 @@ const label = (job) => `${job.title} · ${job.employer}`;
     await mobile.waitForFunction(
       () =>
         document.activeElement?.matches(
-          ".discover-removed-filter, .removal-feedback button, .discover-views button[aria-pressed='true']",
+          ".discover-filters > summary, .removal-feedback button, .discover-views button[aria-pressed='true']",
         ),
       null,
       { timeout: 2000 },

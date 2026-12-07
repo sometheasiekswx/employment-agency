@@ -492,7 +492,6 @@ async function dockJourney(page, session) {
   const tabs = await jobsTabs(page).boundingBox();
   const near = travel * 0.26;
   const far = travel * 0.71;
-  const { width } = page.viewportSize();
   const lineStyle = () =>
     grip(page).evaluate((node) => {
       const line = getComputedStyle(node, "::after");
@@ -507,10 +506,14 @@ async function dockJourney(page, session) {
   await grip(page).evaluate((node) => node.blur());
   const idleLine = await lineStyle();
   assert.equal(idleLine.height, 1, "The dock edge rests as a thin line");
-  assert.equal(idleLine.width, width, "The thin line spans the dock");
-  assert.notEqual(focused.color, idleLine.color);
-  assert.ok(small >= 60 && small <= 67, `The typical compact dock measures ${small}px`);
   const rail = await dock(page).boundingBox();
+  const handleBounds = await grip(page).boundingBox();
+  assert.ok(Math.abs(handleBounds.width - rail.width) <= 2,
+    "The entire pill edge is interactive");
+  assert.ok(idleLine.width < rail.width && idleLine.width > rail.width - 30,
+    "The focus line fits inside the capsule corners");
+  assert.notEqual(focused.color, idleLine.color);
+  assert.ok(small >= 60 && small <= 70, `The typical compact dock measures ${small}px`);
   const tabsRow = await destinations(page).boundingBox();
   const band = tabsRow.y - rail.y;
   assert.ok(band >= 10 && band <= 13, `The compact dock has a ${band}px top band`);
@@ -525,9 +528,15 @@ async function dockJourney(page, session) {
   });
   assert.equal(grabber.width, 32);
   assert.equal(grabber.height, 3);
-  assert.ok(Math.abs(grabber.left + grabber.width / 2 - width / 2) <= 1);
+  assert.ok(Math.abs(grabber.left + grabber.width / 2 - handleBounds.width / 2) <= 1);
   assert.notEqual(grabber.color, "rgba(0, 0, 0, 0)");
-  const dockEdge = async (x) => ({ x, y: (await dock(page).boundingBox()).y + 1 });
+  const dockEdge = async (fraction) => {
+    const bounds = await grip(page).boundingBox();
+    return {
+      x: bounds.x + 1 + fraction * (bounds.width - 2),
+      y: (await dock(page).boundingBox()).y + 1,
+    };
+  };
   const dragFromEdge = async (x) =>
     startGripDrag(page, true, session, { point: await dockEdge(x) });
   const tapEdge = async (x, useTouchscreen = false) => {
@@ -539,8 +548,8 @@ async function dockJourney(page, session) {
     const tap = await startPointer(page, session, point);
     await tap.end();
   };
-  const left = 1;
-  const right = width - 2;
+  const left = 0;
+  const right = 1;
 
   // Reverse promptly near the end of the opening animation at the physical edge.
   await tapEdge(left);
@@ -1098,8 +1107,9 @@ async function checkMobileBoard(page, session, { small }) {
   const { width, height } = page.viewportSize();
   const initial = await dock(page).boundingBox();
   assert.ok(
-    Math.abs(initial.y + initial.height - height) < 1,
-    "The dock stays at the safe bottom edge",
+    Math.abs(initial.y + initial.height - (height - 10)) < 1 &&
+      initial.x >= 12 && width - initial.x - initial.width >= 12,
+    "The pill floats above the bottom edge and clears both sides",
   );
   assert.ok(initial.y >= height - 96, "The initial dock is slim");
   const company = await firstCompany(page).boundingBox();
@@ -1208,7 +1218,15 @@ async function checkMobileBoard(page, session, { small }) {
   await page.setViewportSize({ width: 844, height: 390 });
   assert.equal(await destinations(page).getByRole("link").count(), 5);
   const rotated = await dock(page).boundingBox();
-  assert.ok(Math.abs(rotated.y + rotated.height - 390) < 1);
+  assert.ok(Math.abs(rotated.y + rotated.height - (390 - 10)) < 1);
+  await page.setViewportSize({ width: 900, height: 320 });
+  await grip(page).press("ArrowUp");
+  await waitForExpanded(page, true);
+  const expandedLandscape = await dock(page).boundingBox();
+  assert.ok(Math.abs(expandedLandscape.x) < 1 && Math.abs(expandedLandscape.width - 900) < 1,
+    "The expanded sheet reaches both edges in a short landscape viewport");
+  await grip(page).press("ArrowDown");
+  await waitForExpanded(page, false);
   await page.setViewportSize({ width: 1024, height: 768 });
   const desktop = await dock(page).boundingBox();
   assert.ok(desktop.x <= 1 && desktop.y <= 1 && desktop.width < 450);

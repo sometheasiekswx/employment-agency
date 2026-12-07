@@ -19,8 +19,8 @@ import {
   ArrowUpRight,
   Bookmark,
   ChevronRight,
-  CircleMinus,
-  Ellipsis,
+  ExternalLink,
+  FileText,
   MessageSquare,
   RotateCcw,
   RefreshCw,
@@ -28,6 +28,7 @@ import {
   ShieldAlert,
   SlidersHorizontal,
   Star,
+  Trash2,
   X,
 } from "lucide-react";
 import { ApiResponseError, WorkspaceChangedError } from "@/lib/api";
@@ -70,6 +71,7 @@ import { useJobRemoval } from "./use-job-removal";
 import { CompanySection } from "./company-section";
 import {
   advertisedSalary,
+  boardLocation,
   applicationsByJob,
   companyListingLimit,
   companySections,
@@ -78,8 +80,6 @@ import {
   employerQueueHref,
   groupOpportunities,
   opportunitySearchSources,
-  remainingEvidenceGaps,
-  requirementEvidence,
   roleStatus,
   pendingActionLabel,
   pendingCapacityStatus,
@@ -94,7 +94,6 @@ import { useReviewOrder } from "./use-review-order";
 import { useBoardLayout } from "./use-board-layout";
 import { unassessedRole, useBoardResults } from "./use-board-results";
 import { cachedRanking, loadRanking, type BoardRanking } from "./rankings";
-import { CompanyMark, employerLogo } from "./company-mark";
 import {
   ApplicationInstructions,
   ResearchInstructions,
@@ -390,7 +389,7 @@ export function DiscoverPage() {
     [replace, setOptimisticQuery],
   );
   const setSelectedId = useCallback(
-    (id: string, guardChecked = false, openFromShortlist = false) => {
+    (id: string, guardChecked = false, openFromShortlist = false, initialPanel?: RolePanel) => {
       // Keep the close callback stable so navigation within the inspector does
       // not rerun its initial-focus effect or reopen the native mobile dialog.
       if (!guardChecked && !canLeave()) return false;
@@ -400,7 +399,8 @@ export function DiscoverPage() {
         next.set("opportunity", id);
         next.set("assessment_profile", current.profileId);
         next.delete("application");
-        next.delete("panel");
+        if (initialPanel) next.set("panel", initialPanel);
+        else next.delete("panel");
       } else {
         next.delete("opportunity");
         next.delete("assessment_profile");
@@ -430,6 +430,18 @@ export function DiscoverPage() {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const showSearch = !compactToolbar || mobileSearchOpen || Boolean(query);
   const searchInput = useRef<HTMLInputElement>(null);
+  const searchSelection = useRef<[number, number, "forward" | "backward" | "none"] | null>(null);
+  const attachSearchInput = useCallback((input: HTMLInputElement | null) => {
+    const previous = searchInput.current;
+    // Capture before React removes the focused field, regardless of which
+    // toolbar layout or inspector transition moved it.
+    if (!input && previous && document.activeElement === previous) {
+      searchSelection.current = [
+        previous.selectionStart ?? 0, previous.selectionEnd ?? 0, previous.selectionDirection ?? "none",
+      ];
+    }
+    searchInput.current = input;
+  }, []);
   const searchTrigger = useRef<HTMLButtonElement>(null);
   const filterDisclosure = useRef<HTMLDetailsElement>(null);
   const toolsTrigger = useRef<HTMLButtonElement>(null);
@@ -437,7 +449,6 @@ export function DiscoverPage() {
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
 
   useEffect(() => {
-    if (!compactToolbar) return;
     const closeOutsideDisclosures = (event: PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Node)) return;
@@ -454,7 +465,7 @@ export function DiscoverPage() {
     document.addEventListener("pointerdown", closeOutsideDisclosures);
     return () =>
       document.removeEventListener("pointerdown", closeOutsideDisclosures);
-  }, [compactToolbar, mobileToolsOpen]);
+  }, [mobileToolsOpen]);
   const employerFilter = useRef<HTMLButtonElement>(null);
   const previousEmployerScope = useRef("");
   const submittedStage = useRef<HTMLButtonElement>(null);
@@ -603,6 +614,7 @@ export function DiscoverPage() {
     requestedOffset,
     completedRefresh,
   ]);
+  const savedQueue = toApplyView && !searching;
   const rankedGroups = useRankedCompanies(
     loading && !rows.length ? undefined : visible, profileId,
     jobsView ? state.company_best_matches : undefined,
@@ -612,14 +624,15 @@ export function DiscoverPage() {
   const groups = useReviewOrder(rankedGroups, reviewScope).map((group) => {
     const ordered = group.roles;
     const roles = jobsView ? companyShortlist(ordered, selectedId) : ordered;
-    const omitted = searchResults && (searchScope === "all" || searchScope === "jobs")
-      ? searchResults.omitted.get(group.id) ?? 0
-      : ordered.length - roles.length;
     return {
       ...group,
       roles,
-      omitted,
-      replacement: jobsView && omitted
+      queueSections: savedQueue && roles.length > companyListingLimit ? roles : undefined,
+      confirmEmployer: savedQueue && roles.length > 1 && roles.every(({ job }) =>
+        job.application_blocker?.code === "employer_unresolved" &&
+        !currentRemoval(job) && !hasRecordedSubmission(applications.get(job.id), job)
+      ),
+      replacement: jobsView && ordered.length > roles.length
         ? ordered.find((row) => !roles.includes(row))?.job
         : searchScope === "jobs" ? searchResults?.replacements.get(group.id) : undefined,
       stackEmployer: jobsView
@@ -812,9 +825,7 @@ export function DiscoverPage() {
         cardButtons.current.get(intent.adjacentId) ||
         (searching && searchInput.current) ||
         (intent.fallbackToRemoved &&
-          document.querySelector<HTMLButtonElement>(
-            ".discover-removed-filter[aria-pressed]",
-          )) ||
+          filterDisclosure.current?.querySelector("summary")) ||
         document.querySelector<HTMLButtonElement>(
           '.discover-views button[aria-pressed="true"]',
         );
@@ -1049,8 +1060,7 @@ export function DiscoverPage() {
     flushSync(() => setMobileSearchOpen(true));
     searchInput.current?.focus({ preventScroll: true });
   };
-  const showMoreActions = !applicationView;
-  const moreActionsVisible = !compactToolbar || mobileToolsOpen;
+  const showPrompt = localJourney && !applicationView && !searching;
   const refreshMatches = () => setAttempt((value) => value + 1);
 
   const scheduleTriageFocus = (
@@ -1332,7 +1342,7 @@ export function DiscoverPage() {
         Filter roles
       </label>
       <input
-        ref={searchInput}
+        ref={attachSearchInput}
         id="discover-role-search"
         name="q"
         type="search"
@@ -1367,7 +1377,38 @@ export function DiscoverPage() {
       )}
     </form>
   );
+  const promptAction = view === "jobs" ? (
+    <ResearchInstructions />
+  ) : (
+    <ApplicationInstructions
+      pendingIds={[...pending.keys()]}
+      showScope={compactToolbar || navigationRows.length < pending.size}
+      jobs={latestJobs}
+      onOpen={(id) => setSelectedId(id, false, !inspectorOpen)}
+    />
+  );
+  const resultCount = `${navigationRows.length} ${navigationRows.length === 1 ? "role" : "roles"} · ${groups.length} ${groups.length === 1 ? "company" : "companies"}`;
   const desktopInspector = inspectorOpen && !mobile;
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [narrowToolbar, setNarrowToolbar] = useState(false);
+  const canStackToolbar = !compactToolbar && !desktopInspector && localJourney && !applicationView;
+  const stackedToolbar = canStackToolbar && narrowToolbar;
+
+  useLayoutEffect(() => {
+    if (!canStackToolbar || !toolbar.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      setNarrowToolbar(entry.contentRect.width <= 800);
+    });
+    observer.observe(toolbar.current);
+    return () => observer.disconnect();
+  }, [canStackToolbar]);
+
+  useLayoutEffect(() => {
+    if (!searchSelection.current) return;
+    (searchInput.current ?? searchTrigger.current)?.focus({ preventScroll: true });
+    searchInput.current?.setSelectionRange(...searchSelection.current);
+    searchSelection.current = null;
+  }, [stackedToolbar, compactToolbar, showSearch]);
   return (
     <div
       ref={discoverScreen}
@@ -1395,80 +1436,73 @@ export function DiscoverPage() {
             toolsTrigger.current?.focus({ preventScroll: true });
           }}
         >
-          {!compactToolbar && searchForm}
-          {(!searching || compactToolbar) && (
-            <div className="discover-toolbar">
-              <div
-                className="discover-views nav-hover-group"
-                role="group"
-                aria-label="Opportunity views"
-              >
-                {(
-                  [
-                    ["jobs", "Jobs"],
-                    ["to-apply", "To apply"],
-                    ["applications", "Applications"],
-                  ] as const
-                ).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    className="discover-view-button nav-item"
-                    aria-pressed={view === value}
-                    onClick={() => {
-                      if (
-                        updateFilters(
-                          searching
-                            ? { view: value, q: "", source: "" }
-                            : { view: value },
-                        )
-                      ) {
-                        setMobileSearchOpen(false);
-                        setMobileToolsOpen(false);
-                        if (filterDisclosure.current)
-                          filterDisclosure.current.open = false;
-                      }
-                    }}
-                  >
-                    <span className="nav-label">{label}</span>
-                  </button>
-                ))}
-                <NavHover />
-              </div>
-              {!compactToolbar && !applicationView && !removedView && (
-                <Action
-                  className="discover-refresh"
-                  previewAllowed
-                  disabled={loading}
-                  run={async () => refreshMatches()}
-                >
-                  <RefreshCw size={15} />
-                  Refresh matches
-                </Action>
-              )}
-              <div className="discover-toolbar-actions">
-                {compactToolbar && (
-                  <button
-                    ref={searchTrigger}
-                    type="button"
-                    className="discover-search-trigger"
-                    aria-label={showSearch ? "Close search" : "Search"}
-                    aria-expanded={showSearch}
-                    aria-controls={
-                      showSearch ? "discover-search-form" : undefined
+          <div ref={toolbar} className="discover-toolbar" data-stacked={stackedToolbar || undefined}>
+            <div
+              className="discover-views nav-hover-group"
+              role="group"
+              aria-label="Opportunity views"
+              hidden={searching && !compactToolbar && !stackedToolbar}
+            >
+              {(
+                [
+                  ["jobs", "Jobs"],
+                  ["to-apply", "To apply"],
+                  ["applications", "Applications"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className="discover-view-button nav-item"
+                  aria-pressed={view === value}
+                  onClick={() => {
+                    if (
+                      updateFilters(
+                        searching
+                          ? { view: value, q: "", source: "" }
+                          : { view: value },
+                      )
+                    ) {
+                      setMobileSearchOpen(false);
+                      setMobileToolsOpen(false);
+                      if (filterDisclosure.current)
+                        filterDisclosure.current.open = false;
                     }
-                    onClick={showSearch ? closeSearch : openSearch}
-                  >
-                    {showSearch ? (
-                      <X aria-hidden="true" />
-                    ) : (
-                      <Search aria-hidden="true" />
-                    )}
-                  </button>
-                )}
+                  }}
+                >
+                  <span className="nav-label">{label}</span>
+                </button>
+              ))}
+              <NavHover />
+            </div>
+            {!compactToolbar && !stackedToolbar && searchForm}
+            <div className="discover-toolbar-actions">
+              {!compactToolbar && showPrompt && promptAction}
+              {compactToolbar && (
+                <button
+                  ref={searchTrigger}
+                  type="button"
+                  className="discover-search-trigger"
+                  aria-label={showSearch ? "Close search" : "Search"}
+                  aria-expanded={showSearch}
+                  aria-controls={
+                    showSearch ? "discover-search-form" : undefined
+                  }
+                  onClick={showSearch ? closeSearch : openSearch}
+                >
+                  {showSearch ? (
+                    <X aria-hidden="true" />
+                  ) : (
+                    <Search aria-hidden="true" />
+                  )}
+                </button>
+              )}
+              <div className="discover-search-and-filters">
+                {stackedToolbar && searchForm}
                 <details
                   ref={filterDisclosure}
                   className="discover-filters"
+                  hidden={searching}
                   onToggle={(event) => {
                     if (event.currentTarget.open) setMobileToolsOpen(false);
                   }}
@@ -1500,25 +1534,8 @@ export function DiscoverPage() {
                     )}
                   </summary>
                   <div className="discover-filter-panel">
-                    {!applicationView && (
-                      <Select
-                        label="Opportunity state"
-                        value={removedView ? "removed" : "available"}
-                        options={[
-                          ["available", "Available roles"],
-                          ["removed", "Removed roles"],
-                        ]}
-                        onChange={(event) =>
-                          updateFilters({
-                            view:
-                              event.target.value === "removed"
-                                ? "applications"
-                                : "jobs",
-                            section:
-                              event.target.value === "removed" ? "removed" : "",
-                          })
-                        }
-                      />
+                    {!searching && !loading && !error && (
+                      <p className="discover-result-count">{resultCount}</p>
                     )}
                     {!applicationView && profile && (
                       <Select
@@ -1580,34 +1597,57 @@ export function DiscoverPage() {
                         }}
                       />
                     )}
-                    {compactToolbar && earlierQueuesFilter}
+                    {earlierQueuesFilter}
+                    {(!applicationView || removedView) && (
+                      <div className="discover-filter-actions">
+                        {!removedView && (
+                          <Action previewAllowed disabled={loading} run={async () => refreshMatches()}>
+                            <RefreshCw size={15} aria-hidden="true" /> Refresh matches
+                          </Action>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const changed = updateFilters(
+                              removedView ? { view: "jobs" } : { view: "applications", section: "removed" },
+                            );
+                            const disclosure = filterDisclosure.current;
+                            if (changed && disclosure) {
+                              disclosure.open = false;
+                              disclosure.querySelector("summary")?.focus();
+                            }
+                          }}
+                        >
+                          {removedView ? "Show available roles" : `Removed (${removedRows.length})`}
+                        </button>
+                      </div>
+                    )}
                     <Link href="/search/">
                       Manage profiles and job sources <ArrowUpRight size={14} />
                     </Link>
                   </div>
                 </details>
-                {compactToolbar && showMoreActions && (
-                  <button
-                    ref={toolsTrigger}
-                    type="button"
-                    className="discover-tools-trigger"
-                    aria-label="More actions"
-                    aria-expanded={mobileToolsOpen}
-                    aria-controls={
-                      searching ? undefined : "discover-secondary-actions"
-                    }
-                    onClick={() => {
-                      if (filterDisclosure.current)
-                        filterDisclosure.current.open = false;
-                      setMobileToolsOpen(!mobileToolsOpen);
-                    }}
-                  >
-                    <Ellipsis aria-hidden="true" />
-                  </button>
-                )}
               </div>
+              {compactToolbar && showPrompt && (
+                <button
+                  ref={toolsTrigger}
+                  type="button"
+                  className="discover-tools-trigger"
+                  aria-label="AI prompts"
+                  title="AI prompts"
+                  aria-expanded={mobileToolsOpen}
+                  aria-controls="discover-secondary-actions"
+                  onClick={() => {
+                    if (filterDisclosure.current)
+                      filterDisclosure.current.open = false;
+                    setMobileToolsOpen(!mobileToolsOpen);
+                  }}
+                >
+                  <span className="discover-ai-mark" aria-hidden="true">AI</span>
+                </button>
+              )}
             </div>
-          )}
+          </div>
           {compactToolbar && showSearch && searchForm}
           {searchResults && (
             <div
@@ -1627,44 +1667,20 @@ export function DiscoverPage() {
               ))}
             </div>
           )}
-          {showMoreActions && !searching && (
+          {showPrompt && (
             <div
               ref={toolsPanel}
               id="discover-secondary-actions"
               className="discover-secondary-actions"
-              hidden={!moreActionsVisible}
+              hidden={compactToolbar && !mobileToolsOpen}
             >
-              {compactToolbar && !applicationView && !removedView && (
-                <Action
-                  className="discover-mobile-refresh"
-                  previewAllowed
-                  disabled={loading}
-                  run={async () => refreshMatches()}
-                >
-                  <RefreshCw size={15} aria-hidden="true" />
-                  Refresh matches
-                </Action>
-              )}
-              {moreActionsVisible && view === "jobs" && localJourney && (
-                <ResearchInstructions />
-              )}
+              {compactToolbar && mobileToolsOpen && promptAction}
               {agentTools && (
-                <>
-                  {moreActionsVisible && (
-                    <ApplicationInstructions
-                      pendingIds={[...pending.keys()]}
-                      jobs={latestJobs}
-                      onOpen={(id) => setSelectedId(id, false, !inspectorOpen)}
-                    />
-                  )}
-                  <AgentQueueProgress
-                    key={workspacePath}
-                    jobs={latestJobs}
-                    onNavigate={(id) =>
-                      setSelectedId(id, false, !inspectorOpen)
-                    }
-                  />
-                </>
+                <AgentQueueProgress
+                  key={workspacePath}
+                  jobs={latestJobs}
+                  onNavigate={(id) => setSelectedId(id, false, !inspectorOpen)}
+                />
               )}
             </div>
           )}
@@ -1698,7 +1714,6 @@ export function DiscoverPage() {
                 </button>
               ))}
             </div>
-            {!compactToolbar && earlierQueuesFilter}
           </div>
         )}
         {filters.has("application") && !requestedApplication && (
@@ -1716,13 +1731,11 @@ export function DiscoverPage() {
           </div>
         )}
         <div className="discover-summary">
-          <span className="discover-result-count" role="status">
-            {loading
-              ? "Loading matches…"
-              : error && !rows.length && !searching
-                ? "Matches unavailable"
-                : `${removedView && !searching ? "Removed · " : ""}${navigationRows.length} ${navigationRows.length === 1 ? "role" : "roles"} · ${groups.length} ${groups.length === 1 ? "company" : "companies"}`}
-          </span>
+          {(loading || (error && !rows.length) || searching) && (
+            <span className="discover-result-count" role="status">
+              {loading ? "Loading matches…" : searching ? resultCount : "Matches unavailable"}
+            </span>
+          )}
           {!searching && employerScope && (
             <button
               ref={employerFilter}
@@ -1743,24 +1756,6 @@ export function DiscoverPage() {
               onClick={clearFilters}
             >
               Clear filters
-            </button>
-          )}
-          {!searching && (!applicationView || removedView) && (
-            <button
-              type="button"
-              className="discover-removed-filter"
-              aria-pressed={removedView}
-              onClick={() =>
-                updateFilters(
-                  removedView
-                    ? { view: "jobs" }
-                    : { view: "applications", section: "removed" },
-                )
-              }
-            >
-              {removedView
-                ? "Show available roles"
-                : `Removed (${removedRows.length})`}
             </button>
           )}
           {pendingOffset > 0 && (
@@ -1916,32 +1911,21 @@ export function DiscoverPage() {
               aria-label="Opportunities by company"
               tabIndex={selected && !mobile ? 0 : undefined}
             >
-              {sections.map(({ key, id, name, roles: opportunities, picks, stackEmployer, start, total, omitted }, i) => (
+              {sections.map(({ key, id, name, roles: opportunities, picks, stackEmployer, start, total, queueSections, confirmEmployer }, i) => (
                 <CompanySection key={key} id={key} name={name}
+                  headingRoles={!queueSections || start === 0 ? queueSections ?? opportunities : undefined}
+                  reviewStatus={reviewStatuses.get(id)}
+                  queueCompany={queueSections && id}
+                  continues={Boolean(queueSections && start + opportunities.length < total)}
                   virtual={navigationRows.length > 30}
                   initial={i < (mobile ? 1 : 3)}
-                  estimate={3 + opportunities.length * (stackEmployer ? 5 : 10) + picks.size * 6}
+                  estimate={4 + opportunities.length * (stackEmployer ? 4 : 6)}
                   selected={opportunities.some(({ job }) => job.id === selectedId || job.id === revealForFocus)}
                 >{() => <>
-                  <header>
-                    <h2>
-                      <CompanyMark
-                        name={name}
-                        logoUrl={opportunities.map(({ job }) => employerLogo(job)).find(Boolean)}
-                      />
-                      <span className="discover-company-name">{name}</span>
-                    </h2>
-                    <span title={omitted ? `Showing up to ${companyListingLimit} Jobs. Remove a role or choose Apply later to see the next one.` : undefined}>
-                      {total !== opportunities.length
-                        ? `${start + 1}–${start + opportunities.length} of ${total}`
-                        : omitted ? `${total} of ${total + omitted}` : total}
-                    </span>
-                  </header>
-                  {reviewStatuses.has(id) && (
-                    <p className="discover-match-heading">
-                      {reviewStatuses.get(id) === "stale"
-                        ? "Company highlights need a new review"
-                        : "Company highlights need review"}
+                  {confirmEmployer && start === 0 && (
+                    <p className="discover-company-check">
+                      <ShieldAlert size={14} aria-hidden="true" />
+                      Confirm the hiring employer for these roles before applying.
                     </p>
                   )}
                   {stackEmployer && (
@@ -1959,20 +1943,16 @@ export function DiscoverPage() {
                   )}
                   {opportunities.map((row, index) => {
                     const { job, match } = row;
+                    const application = applications.get(job.id);
                     const resultSources = searchResults?.matches.get(job.id)?.sources;
                     const recommendation = picks.get(job.id);
                     const compact = Boolean(stackEmployer && stacksAtPendingLimit(job));
-                    const nextJob = opportunities[index + 1]?.job;
-                    const endsStack = compact && (!nextJob || !stacksAtPendingLimit(nextJob) ||
-                      Boolean(recommendation && !picks.has(nextJob.id)));
                     const previousJob = opportunities[index - 1]?.job;
-                    const layered = endsStack && previousJob && stacksAtPendingLimit(previousJob) &&
-                      !(!recommendation && picks.has(previousJob.id));
                     const pendingBlocker = !job.saved
                       ? job.pending_blocker ??
                         (failedAdmission?.jobId === job.id ? failedAdmission.blocker : undefined)
                       : undefined;
-                    const capacityBlocker = !currentRemoval(job) && !hasRecordedSubmission(applications.get(job.id), job)
+                    const capacityBlocker = !currentRemoval(job) && !hasRecordedSubmission(application, job)
                       ? displayedBlocker(job, pendingBlocker)
                       : undefined;
                     const blockerText = capacityBlocker &&
@@ -1984,194 +1964,183 @@ export function DiscoverPage() {
                     const blockerId = blockerText ? `capacity-${job.id}` : undefined;
                     const roleBadge = roleStatus(
                       job,
-                      applications.get(job.id),
+                      application,
                       client.preview,
                     );
-                    const status = resultSources && (
-                      roleBadge?.label === "To apply" ||
-                      (roleBadge?.label === "New" && resultSources.includes("removed"))
-                    ) ? undefined : roleBadge;
+                    const status = roleBadge?.label === "New" ||
+                      (roleBadge?.label === "To apply" && (resultSources || view === "to-apply"))
+                      ? undefined : roleBadge;
                     const salary = advertisedSalary(job, {
                       compact: true,
                       missing: "",
                     });
-                    const location = job.location || job.city;
-                    const metadata = [location, job.work_arrangement]
+                    const location = boardLocation(job);
+                    const metadata = [location, job.work_arrangement === "unknown" ? undefined : job.work_arrangement]
                       .filter(Boolean)
                       .join(" · ");
-                    const evidence = !applicationView && !compact
-                      ? requirementEvidence(match.evidence, state.facts, job)
-                      : [];
-                    const gaps = remainingEvidenceGaps(
-                      match.gaps,
-                      evidence,
-                    ).length;
                     const caution =
                       match.hard_conflicts[0] ||
                       match.unknowns.find(
-                        (warning) => warning !== "Work rights / sponsorship need confirmation",
-                      ) ||
-                      (gaps
-                        ? `${gaps} evidence ${gaps === 1 ? "gap" : "gaps"}`
-                        : "");
-                    const related = evidence.filter(
-                      ({ facts, careerFacts, confirmedForJob }) =>
-                        facts.length || careerFacts.length || confirmedForJob,
-                    ).length;
+                        (warning) => warning !== "Work rights / sponsorship need confirmation" && warning !== "Listing needs a fresh check",
+                      );
+                    const openRole = (button: HTMLButtonElement, initialPanel?: RolePanel) => {
+                      if (setSelectedId(job.id, false, !inspectorOpen, initialPanel)) {
+                        opener.current = button;
+                        setMotionRevision((value) => value + 1);
+                      }
+                    };
                     const card = (
                       <article
                         className={[
                           "discover-card",
                           compact && "discover-compact-role",
-                          endsStack && "discover-compact-end",
-                          layered && "discover-compact-layers",
                           selectedId === job.id && "is-selected",
                         ].filter(Boolean).join(" ")}
                         data-job-id={job.id}
                       >
-                        <div className="discover-card-top">
-                          <div className="discover-card-summary">
-                            <button
-                              ref={(element) => {
-                                if (element) {
-                                  cardButtons.current.set(job.id, element);
-                                  if (selectedId === job.id)
-                                    opener.current = element;
-                                } else {
-                                  cardButtons.current.delete(job.id);
-                                }
-                              }}
-                              type="button"
-                              className="discover-card-open"
-                              aria-label={`Assess ${job.title} at ${job.employer}`}
-                              aria-pressed={selectedId === job.id}
-                              onClick={(event) => {
-                                if (setSelectedId(job.id, false, !inspectorOpen)) {
-                                  opener.current = event.currentTarget;
-                                  setMotionRevision((value) => value + 1);
-                                }
-                              }}
-                            >
-                              <h3>{job.title}</h3>
-                              {compact && (
-                                <>
-                                  {metadata && <span className="discover-card-location">{metadata}</span>}
-                                  <ChevronRight size={16} aria-hidden="true" />
-                                </>
+                        <div className="discover-card-summary">
+                          <button
+                            ref={(element) => {
+                              if (element) {
+                                cardButtons.current.set(job.id, element);
+                                if (selectedId === job.id && !element.closest("article")?.contains(opener.current))
+                                  opener.current = element;
+                              } else {
+                                cardButtons.current.delete(job.id);
+                              }
+                            }}
+                            type="button"
+                            className="discover-card-open"
+                            aria-label={`Assess ${job.title} at ${job.employer}`}
+                            aria-describedby={confirmEmployer ? blockerId : undefined}
+                            aria-pressed={selectedId === job.id}
+                            onClick={(event) => openRole(event.currentTarget)}
+                          >
+                            <h3>{job.title}</h3>
+                            {compact && metadata && (
+                              <span className="discover-card-location">{metadata}</span>
+                            )}
+                          </button>
+                        </div>
+                        <div className="discover-card-details-row">
+                          {!compact && (metadata || status || pendingCapacity) && (
+                            <div className="discover-card-metadata">
+                              {metadata && (
+                                <span className="discover-card-location">{metadata}</span>
                               )}
-                            </button>
-                            {!compact && (metadata || status || pendingCapacity) && (
-                              <div className="discover-card-metadata">
-                                {metadata && (
-                                  <span className="discover-card-location">{metadata}</span>
-                                )}
-                                {status && (
-                                  <span className={`discover-status ${status.tone}`}>
-                                    {status.label}
-                                  </span>
-                                )}
-                                {pendingCapacity && (
-                                  <span className="discover-capacity-status">
-                                    {pendingCapacity}<span className="visually-hidden"> for this company</span>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            {resultSources && (
-                              <div className="discover-card-sources">
-                                {opportunitySearchSources.map(([source, label]) =>
-                                  source !== "all" && resultSources.includes(source) ? (
-                                    <span key={source} className={`discover-source-badge ${source}`}>
-                                      {label}
-                                    </span>
-                                  ) : null,
-                                )}
-                                {earlierQueueRoles.has(job.id) && (
-                                  <span className="discover-source-badge">Earlier queue</span>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          {!compact && (
-                            <div className="discover-card-tools">
-                              {currentRemoval(job) ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="discover-icon-button"
-                                    aria-label={`Add removal reason for ${job.title}`}
-                                    title="Add removal reason"
-                                    onClick={() =>
-                                      addRemovalReason(job, currentRemoval(job)!)
-                                    }
-                                  >
-                                    <MessageSquare size={16} />
-                                  </button>
+                              {status && (
+                                <span className={`discover-status ${status.tone}`}>
+                                  {status.label}
+                                </span>
+                              )}
+                              {pendingCapacity && (
+                                <span className="discover-capacity-status">
+                                  {pendingCapacity}<span className="visually-hidden"> for this company</span>
+                                </span>
+                              )}
+                            </div>
+                          )}
+                          <div className="discover-card-tools">
+                            <OpportunityListingLink
+                              url={job.url}
+                              className="discover-icon-button"
+                              label={`View listing for ${job.title} at ${job.employer}`}
+                              title="View listing (opens in a new tab)"
+                              fallback={
+                                <button
+                                  type="button"
+                                  className="discover-icon-button"
+                                  title="View saved listing"
+                                  aria-label={`View saved listing for ${job.title} at ${job.employer}`}
+                                  onClick={(event) => openRole(event.currentTarget, "overview")}
+                                >
+                                  <FileText size={17} aria-hidden="true" />
+                                </button>
+                              }
+                            >
+                              <ExternalLink size={17} aria-hidden="true" />
+                            </OpportunityListingLink>
+                            {!compact && (
+                              <>
+                                {currentRemoval(job) ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="discover-icon-button"
+                                      aria-label={`Add removal reason for ${job.title}`}
+                                      title="Add removal reason"
+                                      onClick={() =>
+                                        addRemovalReason(job, currentRemoval(job)!)
+                                      }
+                                    >
+                                      <MessageSquare size={17} />
+                                    </button>
+                                    <Action
+                                      previewAllowed
+                                      keepContentWhileBusy
+                                      className="discover-icon-button"
+                                      aria-label={`Restore ${job.title}`}
+                                      title="Restore role"
+                                      run={async () => restoreJob(job)}
+                                    >
+                                      <RotateCcw size={17} />
+                                    </Action>
+                                  </>
+                                ) : (
                                   <Action
                                     previewAllowed
                                     keepContentWhileBusy
                                     className="discover-icon-button"
-                                    aria-label={`Restore ${job.title}`}
-                                    title="Restore role"
-                                    run={async () => restoreJob(job)}
+                                    aria-label={`Remove ${job.title}`}
+                                    title="Remove role"
+                                    run={async () => removeJob(job)}
                                   >
-                                    <RotateCcw size={16} />
+                                    <Trash2 size={17} aria-hidden="true" />
                                   </Action>
-                                </>
-                              ) : (
-                                <Action
-                                  previewAllowed
-                                  keepContentWhileBusy
-                                  className="discover-icon-button"
-                                  aria-label={`Remove ${job.title}`}
-                                  title="Remove role"
-                                  run={async () => removeJob(job)}
-                                >
-                                  <CircleMinus size={16} />
-                                </Action>
-                              )}
-                              {showPendingAction && !pendingCapacity && (
-                                <Action
-                                  previewAllowed
-                                  keepContentWhileBusy
-                                  data-opportunity-id={job.id}
-                                  className={`discover-icon-button ${job.saved ? "is-saved" : ""}`}
-                                  disabled={savedOverrides[job.id]?.pending ||
-                                    Boolean(pendingBlocker && !canResolveCompanyBlocker(pendingBlocker))}
-                                  aria-describedby={blockerId}
-                                  aria-label={`${pendingActionLabel(job.saved)} · ${job.title}`}
-                                  title={pendingActionLabel(job.saved)}
-                                  aria-pressed={Boolean(job.saved)}
-                                  run={async (button) =>
-                                    saveJob(job.id, !job.saved, button)
-                                  }
-                                >
-                                  <Bookmark
-                                    size={16}
-                                    fill={job.saved ? "currentColor" : "none"}
-                                  />
-                                </Action>
-                              )}
-                            </div>
-                          )}
+                                )}
+                                {showPendingAction && !pendingCapacity && (
+                                  <Action
+                                    previewAllowed
+                                    keepContentWhileBusy
+                                    data-opportunity-id={job.id}
+                                    className={`discover-icon-button ${job.saved ? "is-saved" : ""}`}
+                                    disabled={savedOverrides[job.id]?.pending ||
+                                      Boolean(pendingBlocker && !canResolveCompanyBlocker(pendingBlocker))}
+                                    aria-describedby={blockerId}
+                                    aria-label={`${pendingActionLabel(job.saved)} · ${job.title}`}
+                                    title={pendingActionLabel(job.saved)}
+                                    aria-pressed={Boolean(job.saved)}
+                                    run={async (button) =>
+                                      saveJob(job.id, !job.saved, button)
+                                    }
+                                  >
+                                    <Bookmark
+                                      aria-hidden="true"
+                                      size={17}
+                                      fill={job.saved ? "currentColor" : "none"}
+                                    />
+                                  </Action>
+                                )}
+                              </>
+                            )}
+                          </div>
                         </div>
-                        {recommendation && (
-                          <p className="discover-match-reason">
-                            <Star size={13} aria-hidden="true" />
-                            <span>{recommendation}</span>
-                          </p>
+                        {resultSources && (
+                          <div className="discover-card-sources">
+                            {opportunitySearchSources.map(([source, label]) =>
+                              source !== "all" && resultSources.includes(source) ? (
+                                <span key={source} className={`discover-source-badge ${source}`}>
+                                  {label}
+                                </span>
+                              ) : null,
+                            )}
+                            {earlierQueueRoles.has(job.id) && (
+                              <span className="discover-source-badge">Earlier queue</span>
+                            )}
+                          </div>
                         )}
                         {!compact && (
                           <>
-                            {client.preview && (
-                              <OpportunityListingLink
-                                url={job.url}
-                                className="discover-card-listing"
-                                label={`View listing for ${job.title} at ${job.employer}`}
-                              >
-                                View listing
-                              </OpportunityListingLink>
-                            )}
                             {salary && (
                               <p
                                 className="discover-card-salary"
@@ -2180,25 +2149,24 @@ export function DiscoverPage() {
                                 {salary}
                               </p>
                             )}
-                            {!applicationView && (related > 0 || caution) && (
-                              <div className="discover-card-fit">
-                                {related > 0 && (
-                                  <p>
-                                    Related evidence for {related}{" "}
-                                    {related === 1 ? "requirement" : "requirements"}
-                                  </p>
-                                )}
-                                {caution && (
-                                  <p className="discover-card-check">
-                                    <ShieldAlert size={14} aria-hidden="true" />
-                                    <span>{caution}</span>
-                                  </p>
-                                )}
-                              </div>
+                            {!applicationView && caution && (
+                              <p className="discover-card-check">
+                                <ShieldAlert size={14} aria-hidden="true" />
+                                <span>{caution}</span>
+                              </p>
                             )}
                             {blockerText && !pendingCapacity && (
-                              <p className="discover-capacity-note" id={blockerId}>
+                              <p className={confirmEmployer ? "visually-hidden" : "discover-capacity-note"} id={blockerId}>
                                 {blockerText}
+                                {toApplyView && localJourney && !state._workspace.demo &&
+                                  capacityBlocker?.code === "application_in_progress" &&
+                                  application && ["draft", "reviewed"].includes(application.status) && (
+                                    <button className="discover-attempt-link" type="button"
+                                      aria-label={`Review attempt for ${job.title}`}
+                                      onClick={(event) => openRole(event.currentTarget)}>
+                                      Review attempt <ChevronRight size={14} aria-hidden="true" />
+                                    </button>
+                                  )}
                               </p>
                             )}
                             {(removedView || searching) && currentRemoval(job)?.reason && (
@@ -2216,7 +2184,7 @@ export function DiscoverPage() {
                     return (
                       <Fragment key={job.id}>
                         {recommendation && (!previousJob || !picks.has(previousJob.id)) && (
-                          <h3 className="discover-match-heading">Best matches for you</h3>
+                          <h3 className="discover-match-heading"><Star size={13} aria-hidden="true" />Best matches for you</h3>
                         )}
                         {!recommendation && previousJob && picks.has(previousJob.id) && (
                           <h3 className="discover-match-heading discover-more-roles">More roles</h3>
@@ -2252,6 +2220,7 @@ export function DiscoverPage() {
           animateInteractions={animateInteractions}
           motionRevision={motionRevision}
           row={selected}
+          recommendation={groups.find(({ picks }) => picks.has(selected.job.id))?.picks.get(selected.job.id)}
           application={selectedApplication}
           panel={panel}
           onOpenPanel={openPanel}
