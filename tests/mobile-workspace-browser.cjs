@@ -117,6 +117,25 @@ async function drag(page, control, delta, session) {
       await page.goto(base + "/discover/?view=jobs");
       const role = page.getByRole("button", { name, exact: true });
       await role.waitFor();
+      const panel = page.locator(".discover-inspector");
+      await role.click();
+      await panel.waitFor({ state: "visible" });
+      await settled(page);
+      await panel.getByRole("button", { name: "Close opportunity details" }).tap();
+      await panel.waitFor({ state: "detached" });
+      await page.waitForFunction((roleName) => {
+        const active = document.activeElement;
+        return active?.getAttribute("aria-label") === roleName &&
+          active.getAttribute("aria-pressed") === "false";
+      }, name);
+      assert.equal(
+        await role.evaluate((button) => getComputedStyle(button.closest(".discover-card")).outlineStyle),
+        "none",
+        "Tapping Close restores focus without outlining the last viewed card",
+      );
+      await page.screenshot({
+        path: path.join(output, `${label}-mobile-card-after-close.png`),
+      });
       const search = page
         .getByRole("search", { name: "Filter opportunities" })
         .getByRole("searchbox");
@@ -156,10 +175,9 @@ async function drag(page, control, delta, session) {
       await page.mouse.down();
       await page.mouse.up();
       await settled(page);
-      const panel = page.locator(".discover-inspector"),
-        grip = panel.getByRole("button", {
-          name: "Resize opportunity details",
-        });
+      const grip = panel.getByRole("button", {
+        name: "Resize opportunity details",
+      });
       const showOverview = async () => {
         const overview = panel.getByRole("button", {
           name: "Overview",
@@ -227,22 +245,6 @@ async function drag(page, control, delta, session) {
         await role.evaluate((el) => el === document.activeElement),
         true,
       );
-      await role.tap();
-      await panel.getByRole("button", { name: "Close opportunity details" }).tap();
-      await panel.waitFor({ state: "detached" });
-      await page.waitForFunction((roleName) => {
-        const active = document.activeElement;
-        return active?.getAttribute("aria-label") === roleName &&
-          active.getAttribute("aria-pressed") === "false";
-      }, name);
-      assert.equal(
-        await role.evaluate((button) => getComputedStyle(button.closest(".discover-card")).outlineStyle),
-        "none",
-        "Tapping Close restores focus without outlining the last viewed card",
-      );
-      await page.screenshot({
-        path: path.join(output, `${label}-mobile-card-after-close.png`),
-      });
       await role.click();
       await showOverview();
       if (session) {
