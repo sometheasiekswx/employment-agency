@@ -118,16 +118,19 @@ const fs = require("node:fs");
       const minimumTarget = width <= 1000 ? 44 : 32;
       assert.ok(actions.every((box) => box.height >= minimumTarget && box.width >= minimumTarget),
         `${width}px: each action has a ${minimumTarget}px target`);
+      const icons = await Promise.all([listing, remove, bookmark].map((action) => action.locator("svg").boundingBox()));
+      assert.ok(icons.every((box) => box && box.width === box.height && box.width === icons[0]?.width),
+        `${width}px: action icons share the same dimensions`);
       const rightInset = cardBox.x + cardBox.width - (bookmarkBox.x + bookmarkBox.width);
       assert.ok(rightInset >= 0 && rightInset <= 24, `${width}px: actions align to the card's right edge`);
-      assert.ok(listingBox.x >= location.x + location.width || listingBox.y >= location.y + location.height,
-        `${width}px: the action row clears the role metadata`);
+      assert.ok(listingBox.x >= Math.max(title.x + title.width, location.x + location.width),
+        `${width}px: the action column clears the role title and metadata`);
       for (let index = 1; index < actions.length; index++) {
         const previous = actions[index - 1];
         const current = actions[index];
-        const gap = current.x - (previous.x + previous.width);
-        assert.ok(gap >= 0 && gap <= 16 && Math.abs(previous.y - current.y) <= 1,
-          `${width}px: listing, remove and apply later stay together on one line`);
+        const gap = current.y - (previous.y + previous.height);
+        assert.ok(gap >= 0 && gap <= 16 && Math.abs(previous.x - current.x) <= 1,
+          `${width}px: listing, remove and apply later form one vertical column`);
       }
       assert.ok(location.y >= title.y + title.height, `${width}px: location sits below the title`);
       assert.equal(await card.getByText("New", { exact: true }).count(), 0);

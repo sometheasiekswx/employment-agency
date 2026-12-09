@@ -374,7 +374,16 @@
 }
 .discover-screen .discover-card {
   position: relative;
-  padding: 14px;
+  display: grid;
+  grid-template:
+    ".       tools" 1fr
+    "summary tools" auto
+    "notes   tools" auto
+    ".       tools" 1fr
+    / minmax(0, 1fr) auto;
+  column-gap: 10px;
+  padding-block: 8px;
+  padding-inline: 14px 8px;
   margin: 0;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -390,20 +399,18 @@
   background: var(--accent-soft);
   border-color: var(--accent-border);
 }
-.discover-card-details-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 8px;
-  margin-block: 2px -5px;
+.discover-card-summary {
+  grid-area: summary;
+}
+.discover-card-notes {
+  grid-area: notes;
 }
 .discover-card-metadata {
-  flex: 1 1 max-content;
-  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
+  margin-block-start: 2px;
   font-size: 13px;
 }
 .discover-card-sources {
@@ -438,11 +445,10 @@
   border: 1px solid var(--line);
 }
 .discover-card-tools {
+  grid-area: tools;
+  align-self: center;
   display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-inline-start: auto;
+  flex-direction: column;
 }
 .discover-removal-reason {
   display: -webkit-box;
@@ -538,7 +544,15 @@
   position: relative;
   z-index: 2;
 }
+.discover-card-tools .discover-icon-button > svg {
+  width: 18px;
+  height: 18px;
+}
 @media (max-width: 1000px), (pointer: coarse) {
+  .discover-screen .discover-card {
+    padding-block: 6px;
+    padding-inline-end: 6px;
+  }
   .discover-card-tools .discover-icon-button {
     width: 44px;
     height: 44px;
@@ -588,7 +602,7 @@
   overflow-wrap: anywhere;
 }
 .discover-card p {
-  margin: 6px 0;
+  margin: 4px 0 0;
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -640,17 +654,8 @@
   text-underline-offset: 3px;
 }
 .discover-screen .discover-compact-role {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0 8px;
+  column-gap: 8px;
   padding: 4px 10px 4px 12px;
-}
-.discover-compact-role .discover-card-details-row {
-  margin: 0;
-}
-.discover-compact-role .discover-card-sources {
-  grid-column: 1 / -1;
 }
 .discover-screen .discover-compact-role .discover-card-open {
   min-height: 44px;
@@ -1425,6 +1430,10 @@ p.discover-capacity-note {
   }
   .discover-screen .discover-column {
     max-width: none;
+  }
+  .discover-screen .discover-card:not(.discover-compact-role) {
+    grid-template-rows: 1fr auto auto 2fr;
+    padding-block: 4px;
   }
   .discover-card-open h3 {
     font-size: 17px;

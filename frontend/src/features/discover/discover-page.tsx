@@ -1919,7 +1919,7 @@ export function DiscoverPage() {
                   continues={Boolean(queueSections && start + opportunities.length < total)}
                   virtual={navigationRows.length > 30}
                   initial={i < (mobile ? 1 : 3)}
-                  estimate={4 + opportunities.length * (stackEmployer ? 4 : 6)}
+                  estimate={4 + opportunities.length * (stackEmployer ? 4 : mobile ? 10 : 8)}
                   selected={opportunities.some(({ job }) => job.id === selectedId || job.id === revealForFocus)}
                 >{() => <>
                   {confirmEmployer && start === 0 && (
@@ -2021,8 +2021,6 @@ export function DiscoverPage() {
                               <span className="discover-card-location">{metadata}</span>
                             )}
                           </button>
-                        </div>
-                        <div className="discover-card-details-row">
                           {!compact && (metadata || status || pendingCapacity) && (
                             <div className="discover-card-metadata">
                               {metadata && (
@@ -2040,145 +2038,146 @@ export function DiscoverPage() {
                               )}
                             </div>
                           )}
-                          <div className="discover-card-tools">
-                            <OpportunityListingLink
-                              url={job.url}
-                              className="discover-icon-button"
-                              label={`View listing for ${job.title} at ${job.employer}`}
-                              title="View listing (opens in a new tab)"
-                              fallback={
-                                <button
-                                  type="button"
-                                  className="discover-icon-button"
-                                  title="View saved listing"
-                                  aria-label={`View saved listing for ${job.title} at ${job.employer}`}
-                                  onClick={(event) => openRole(event.currentTarget, "overview")}
-                                >
-                                  <FileText size={17} aria-hidden="true" />
-                                </button>
-                              }
-                            >
-                              <ExternalLink size={17} aria-hidden="true" />
-                            </OpportunityListingLink>
-                            {!compact && (
-                              <>
-                                {currentRemoval(job) ? (
-                                  <>
-                                    <button
-                                      type="button"
-                                      className="discover-icon-button"
-                                      aria-label={`Add removal reason for ${job.title}`}
-                                      title="Add removal reason"
-                                      onClick={() =>
-                                        addRemovalReason(job, currentRemoval(job)!)
-                                      }
-                                    >
-                                      <MessageSquare size={17} />
-                                    </button>
-                                    <Action
-                                      previewAllowed
-                                      keepContentWhileBusy
-                                      className="discover-icon-button"
-                                      aria-label={`Restore ${job.title}`}
-                                      title="Restore role"
-                                      run={async () => restoreJob(job)}
-                                    >
-                                      <RotateCcw size={17} />
-                                    </Action>
-                                  </>
-                                ) : (
+                        </div>
+                        <div className="discover-card-tools">
+                          <OpportunityListingLink
+                            url={job.url}
+                            className="discover-icon-button"
+                            label={`View listing for ${job.title} at ${job.employer}`}
+                            title="View listing (opens in a new tab)"
+                            fallback={
+                              <button
+                                type="button"
+                                className="discover-icon-button"
+                                title="View saved listing"
+                                aria-label={`View saved listing for ${job.title} at ${job.employer}`}
+                                onClick={(event) => openRole(event.currentTarget, "overview")}
+                              >
+                                <FileText aria-hidden="true" />
+                              </button>
+                            }
+                          >
+                            <ExternalLink aria-hidden="true" />
+                          </OpportunityListingLink>
+                          {!compact && (
+                            <>
+                              {currentRemoval(job) ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="discover-icon-button"
+                                    aria-label={`Add removal reason for ${job.title}`}
+                                    title="Add removal reason"
+                                    onClick={() =>
+                                      addRemovalReason(job, currentRemoval(job)!)
+                                    }
+                                  >
+                                    <MessageSquare aria-hidden="true" />
+                                  </button>
                                   <Action
                                     previewAllowed
                                     keepContentWhileBusy
                                     className="discover-icon-button"
-                                    aria-label={`Remove ${job.title}`}
-                                    title="Remove role"
-                                    run={async () => removeJob(job)}
+                                    aria-label={`Restore ${job.title}`}
+                                    title="Restore role"
+                                    run={async () => restoreJob(job)}
                                   >
-                                    <Trash2 size={17} aria-hidden="true" />
+                                    <RotateCcw aria-hidden="true" />
                                   </Action>
-                                )}
-                                {showPendingAction && !pendingCapacity && (
-                                  <Action
-                                    previewAllowed
-                                    keepContentWhileBusy
-                                    data-opportunity-id={job.id}
-                                    className={`discover-icon-button ${job.saved ? "is-saved" : ""}`}
-                                    disabled={savedOverrides[job.id]?.pending ||
-                                      Boolean(pendingBlocker && !canResolveCompanyBlocker(pendingBlocker))}
-                                    aria-describedby={blockerId}
-                                    aria-label={`${pendingActionLabel(job.saved)} · ${job.title}`}
-                                    title={pendingActionLabel(job.saved)}
-                                    aria-pressed={Boolean(job.saved)}
-                                    run={async (button) =>
-                                      saveJob(job.id, !job.saved, button)
-                                    }
-                                  >
-                                    <Bookmark
-                                      aria-hidden="true"
-                                      size={17}
-                                      fill={job.saved ? "currentColor" : "none"}
-                                    />
-                                  </Action>
-                                )}
-                              </>
-                            )}
-                          </div>
+                                </>
+                              ) : (
+                                <Action
+                                  previewAllowed
+                                  keepContentWhileBusy
+                                  className="discover-icon-button"
+                                  aria-label={`Remove ${job.title}`}
+                                  title="Remove role"
+                                  run={async () => removeJob(job)}
+                                >
+                                  <Trash2 aria-hidden="true" />
+                                </Action>
+                              )}
+                              {showPendingAction && !pendingCapacity && (
+                                <Action
+                                  previewAllowed
+                                  keepContentWhileBusy
+                                  data-opportunity-id={job.id}
+                                  className={`discover-icon-button ${job.saved ? "is-saved" : ""}`}
+                                  disabled={savedOverrides[job.id]?.pending ||
+                                    Boolean(pendingBlocker && !canResolveCompanyBlocker(pendingBlocker))}
+                                  aria-describedby={blockerId}
+                                  aria-label={`${pendingActionLabel(job.saved)} · ${job.title}`}
+                                  title={pendingActionLabel(job.saved)}
+                                  aria-pressed={Boolean(job.saved)}
+                                  run={async (button) =>
+                                    saveJob(job.id, !job.saved, button)
+                                  }
+                                >
+                                  <Bookmark
+                                    aria-hidden="true"
+                                    fill={job.saved ? "currentColor" : "none"}
+                                  />
+                                </Action>
+                              )}
+                            </>
+                          )}
                         </div>
-                        {resultSources && (
-                          <div className="discover-card-sources">
-                            {opportunitySearchSources.map(([source, label]) =>
-                              source !== "all" && resultSources.includes(source) ? (
-                                <span key={source} className={`discover-source-badge ${source}`}>
-                                  {label}
-                                </span>
-                              ) : null,
-                            )}
-                            {earlierQueueRoles.has(job.id) && (
-                              <span className="discover-source-badge">Earlier queue</span>
-                            )}
-                          </div>
-                        )}
-                        {!compact && (
-                          <>
-                            {salary && (
-                              <p
-                                className="discover-card-salary"
-                                title={advertisedSalary(job)}
-                              >
-                                {salary}
-                              </p>
-                            )}
-                            {!applicationView && caution && (
-                              <p className="discover-card-check">
-                                <ShieldAlert size={14} aria-hidden="true" />
-                                <span>{caution}</span>
-                              </p>
-                            )}
-                            {blockerText && !pendingCapacity && (
-                              <p className={confirmEmployer ? "visually-hidden" : "discover-capacity-note"} id={blockerId}>
-                                {blockerText}
-                                {toApplyView && localJourney && !state._workspace.demo &&
-                                  capacityBlocker?.code === "application_in_progress" &&
-                                  application && ["draft", "reviewed"].includes(application.status) && (
-                                    <button className="discover-attempt-link" type="button"
-                                      aria-label={`Review attempt for ${job.title}`}
-                                      onClick={(event) => openRole(event.currentTarget)}>
-                                      Review attempt <ChevronRight size={14} aria-hidden="true" />
-                                    </button>
-                                  )}
-                              </p>
-                            )}
-                            {(removedView || searching) && currentRemoval(job)?.reason && (
-                              <p
-                                className="discover-removal-reason"
-                                title={currentRemoval(job)?.reason}
-                              >
-                                Reason: {currentRemoval(job)?.reason}
-                              </p>
-                            )}
-                          </>
-                        )}
+                        <div className="discover-card-notes">
+                          {resultSources && (
+                            <div className="discover-card-sources">
+                              {opportunitySearchSources.map(([source, label]) =>
+                                source !== "all" && resultSources.includes(source) ? (
+                                  <span key={source} className={`discover-source-badge ${source}`}>
+                                    {label}
+                                  </span>
+                                ) : null,
+                              )}
+                              {earlierQueueRoles.has(job.id) && (
+                                <span className="discover-source-badge">Earlier queue</span>
+                              )}
+                            </div>
+                          )}
+                          {!compact && (
+                            <>
+                              {salary && (
+                                <p
+                                  className="discover-card-salary"
+                                  title={advertisedSalary(job)}
+                                >
+                                  {salary}
+                                </p>
+                              )}
+                              {!applicationView && caution && (
+                                <p className="discover-card-check">
+                                  <ShieldAlert size={14} aria-hidden="true" />
+                                  <span>{caution}</span>
+                                </p>
+                              )}
+                              {blockerText && !pendingCapacity && (
+                                <p className={confirmEmployer ? "visually-hidden" : "discover-capacity-note"} id={blockerId}>
+                                  {blockerText}
+                                  {toApplyView && localJourney && !state._workspace.demo &&
+                                    capacityBlocker?.code === "application_in_progress" &&
+                                    application && ["draft", "reviewed"].includes(application.status) && (
+                                      <button className="discover-attempt-link" type="button"
+                                        aria-label={`Review attempt for ${job.title}`}
+                                        onClick={(event) => openRole(event.currentTarget)}>
+                                        Review attempt <ChevronRight size={14} aria-hidden="true" />
+                                      </button>
+                                    )}
+                                </p>
+                              )}
+                              {(removedView || searching) && currentRemoval(job)?.reason && (
+                                <p
+                                  className="discover-removal-reason"
+                                  title={currentRemoval(job)?.reason}
+                                >
+                                  Reason: {currentRemoval(job)?.reason}
+                                </p>
+                              )}
+                            </>
+                          )}
+                        </div>
                       </article>
                     );
                     return (
