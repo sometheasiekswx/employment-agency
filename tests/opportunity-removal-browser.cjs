@@ -302,11 +302,15 @@ const label = (job) => `${job.title} · ${job.employer}`;
         );
         assert.equal(
           await notice(page, first).evaluate((element) =>
-            Boolean(element.closest("dialog[open]")),
+            Boolean(element.closest("dialog[open] .discover-inspector-footer")),
           ),
           true,
-          "Feedback stays in the native top layer",
+          "Feedback joins the footer inside the native top layer",
         );
+        assert.ok(await panel(page).evaluate((sheet) => {
+          const footer = sheet.querySelector(".discover-inspector-footer");
+          return footer.getBoundingClientRect().bottom <= sheet.getBoundingClientRect().bottom + 1;
+        }), "Feedback leaves the full footer reachable in the sheet");
       }
       await page.waitForFunction(() =>
         document
@@ -458,6 +462,15 @@ const label = (job) => `${job.title} · ${job.employer}`;
         "Restore persists",
       );
       await panel(page).waitFor({ state: "hidden" });
+      const confirmation = notice(page, first);
+      await confirmation.getByText(`Restored ${label(first)}.`, { exact: true }).waitFor();
+      assert.ok(
+        await confirmation.evaluate((element) =>
+          element.getBoundingClientRect().width <= 384 &&
+          !element.querySelector(".notification-actions"),
+        ),
+        "Restoring a role shows a compact confirmation with no action row",
+      );
       await page.waitForFunction(() =>
         document.activeElement?.matches(
           ".discover-filters > summary, .removal-feedback button, .discover-views button[aria-pressed='true']",
@@ -1034,7 +1047,26 @@ const label = (job) => `${job.title} · ${job.employer}`;
       const shot = await contextFor(width);
       await all(shot.page);
       await removeCard(shot.page, cloud).click();
-      await notice(shot.page, cloud)
+      const feedback = notice(shot.page, cloud);
+      await feedback.getByText(`Removed ${label(cloud)}.`, { exact: true }).waitFor();
+      const layout = await feedback.evaluate((element) => {
+        const message = element.querySelector(".notification-content p").getBoundingClientRect();
+        const controls = element.querySelector(".notification-actions").getBoundingClientRect();
+        return {
+          width: element.getBoundingClientRect().width,
+          actionsBelowMessage: message.bottom <= controls.top,
+          touchSized: Array.from(element.querySelectorAll("button")).every((button) => {
+            const { width, height } = button.getBoundingClientRect();
+            return width >= 44 && height >= 44;
+          }),
+        };
+      });
+      assert.ok(layout.width <= Math.min(384, width), `${width}px feedback stays compact`);
+      assert.ok(layout.actionsBelowMessage, `${width}px feedback groups actions below the message`);
+      if (width <= 1000) {
+        assert.ok(layout.touchSized, `${width}px feedback retains 44px touch targets`);
+      }
+      await feedback
         .getByRole("button", { name: "Add reason", exact: true })
         .click();
       await editor(shot.page, cloud)

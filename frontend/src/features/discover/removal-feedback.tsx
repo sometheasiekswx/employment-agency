@@ -45,6 +45,14 @@ function jobLabel(job: RemovalFeedbackJob) {
   return job.employer.trim() ? `${title} · ${job.employer.trim()}` : title;
 }
 
+const noticePresentation = {
+  removing: { heading: "Removing", kind: "undo" },
+  removed: { heading: "Removed", kind: "undo" },
+  restoring: { heading: "Restoring", kind: "info" },
+  restored: { heading: "Restored", kind: "success" },
+  error: { heading: "Couldn’t update", kind: "error" },
+} as const;
+
 export function RemovalNotice({
   feedback,
   onUndo,
@@ -75,17 +83,14 @@ export function RemovalNotice({
 
   useLayoutEffect(() => {
     if (!feedback || !id) return;
-    const verbs = {
-      removing: "Removing",
-      removed: "Removed",
-      restoring: "Restoring",
-      restored: "Restored",
-      error: "Couldn’t update",
-    };
     const { status, job, removalId, error } = feedback;
     const buttons = [];
     if (status === "removing" || status === "removed")
-      buttons.push({ label: "Undo", run: () => actions.current.onUndo() });
+      buttons.push({
+        label: "Undo",
+        run: () => actions.current.onUndo(),
+        emphasized: true,
+      });
     if (status === "removed")
       buttons.push({
         label: "Add reason",
@@ -95,15 +100,11 @@ export function RemovalNotice({
       buttons.push({
         label: "Retry",
         run: () => actions.current.onRetryRemoval(),
+        emphasized: true,
       });
     setNotification(id, {
-      kind:
-        status === "error"
-          ? "error"
-          : status === "restored"
-            ? "success"
-            : "undo",
-      message: `${verbs[status]} ${jobLabel(job)}.${error ? ` ${error}` : ""}`,
+      ...noticePresentation[status],
+      message: `${jobLabel(job)}.${error ? ` ${error}` : ""}`,
       label: "Opportunity removal",
       dismissLabel: "Dismiss removal feedback",
       onDismiss: () => actions.current.onDismiss(),

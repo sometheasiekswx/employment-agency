@@ -227,6 +227,22 @@ async function drag(page, control, delta, session) {
         await role.evaluate((el) => el === document.activeElement),
         true,
       );
+      await role.tap();
+      await panel.getByRole("button", { name: "Close opportunity details" }).tap();
+      await panel.waitFor({ state: "detached" });
+      await page.waitForFunction((roleName) => {
+        const active = document.activeElement;
+        return active?.getAttribute("aria-label") === roleName &&
+          active.getAttribute("aria-pressed") === "false";
+      }, name);
+      assert.equal(
+        await role.evaluate((button) => getComputedStyle(button.closest(".discover-card")).outlineStyle),
+        "none",
+        "Tapping Close restores focus without outlining the last viewed card",
+      );
+      await page.screenshot({
+        path: path.join(output, `${label}-mobile-card-after-close.png`),
+      });
       await role.click();
       await showOverview();
       if (session) {

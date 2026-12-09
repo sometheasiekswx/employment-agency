@@ -310,6 +310,10 @@ const viewports = [
       await page.getByRole("button", { name: "Copy job reference" }).click();
       const notice = page.locator(".notification-card:not([inert])").filter({ hasText: "Job reference copied." });
       await notice.waitFor();
+      assert.ok(
+        await notice.evaluate((element) => element.getBoundingClientRect().width < 256),
+        "A short confirmation fits its message instead of filling the notification stack",
+      );
       const afterNotice = await geometry();
       assert.deepEqual(afterNotice, original, "Floating feedback preserves pane position and size");
       await notice.getByRole("button", { name: "Dismiss notification" }).click();
@@ -358,15 +362,29 @@ const viewports = [
       await page.waitForURL(
         (url) => url.searchParams.get("panel") === "overview",
       );
+      await panel.getByRole("button", { name: "Copy job reference" }).click();
+      await notice.waitFor();
       await panel.getByRole("button", { name: "CV", exact: true }).click();
       await page.waitForURL(
         (url) => url.searchParams.get("panel") === "documents",
       );
       await page.evaluate(() => scrollTo(0, 0));
       assertVisible(await geometry());
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = "150%";
+      });
+      await page.waitForFunction(() => {
+        const board = document.querySelector(".discover-results");
+        const feedback = document.querySelector(".notification-card:not([inert])");
+        if (!board || !feedback) return false;
+        const column = board.getBoundingClientRect();
+        const toast = feedback.getBoundingClientRect();
+        return toast.width >= 120 && toast.left >= column.left - 1 &&
+          toast.right <= column.right + 1;
+      });
       await context.close();
       console.log(
-        "PASS: one-role view, floating feedback geometry, viewport resize, 200% pane text, and wide CV panel.",
+        "PASS: one-role view, floating feedback geometry, viewport resize, 200% pane text, and visible feedback beside the wide CV panel at 150% text.",
       );
     }
     fs.writeFileSync(

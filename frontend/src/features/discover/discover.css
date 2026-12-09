@@ -577,10 +577,6 @@
 .discover-screen .discover-card-open:active {
   transform: none;
 }
-.discover-screen .discover-card-open:focus-visible {
-  /* The full-card ring is the title action's focus indicator. */
-  outline: none;
-}
 .discover-screen .discover-card-open::after {
   content: "";
   position: absolute;
@@ -588,9 +584,15 @@
   z-index: 1;
   border-radius: 12px;
 }
-.discover-card:focus-within {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+@media (width > 1000px) {
+  .discover-screen .discover-card-open:focus-visible {
+    /* On desktop, the card outline marks the focused title action. */
+    outline: none;
+  }
+  .discover-card:has(.discover-card-open:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 .discover-card-open h3 {
   margin: 0;

@@ -291,16 +291,18 @@ async function openWithPointer(page, label) {
 }
 
 async function keyboardJourney(page, label) {
+  await page.keyboard.press("Tab");
   await cloud(page).focus();
   const focus = await cloud(page).evaluate((button) => ({
     title: getComputedStyle(button).outlineStyle,
     card: getComputedStyle(button.closest(".discover-card")).outlineStyle,
   }));
-  assert.equal(focus.title, "none", "no duplicate title focus border");
-  assert.equal(
-    focus.card,
-    "solid",
-    "full-card keyboard focus is still visible",
+  assert.deepEqual(
+    focus,
+    label === "mobile"
+      ? { title: "solid", card: "none" }
+      : { title: "none", card: "solid" },
+    "Keyboard focus has one visible indicator at each size",
   );
   await page.screenshot({ path: path.join(output, `${label}-card-focus.png`) });
   await startProbe(page, `${label}: keyboard open`);

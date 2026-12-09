@@ -20,18 +20,19 @@ import {
   motion,
   useIsPresent,
 } from "motion/react";
-import { Check, CircleAlert, Info, X } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleMinus, Info, X } from "lucide-react";
 import "./notification-center.css";
 
 type Kind = "success" | "info" | "error" | "undo";
 
 interface NotificationDetail {
   kind: Kind;
+  heading?: string;
   message: string;
   label?: string;
   dismissLabel?: string;
   onDismiss?: () => void;
-  actions?: { label: string; run: () => void }[];
+  actions?: { label: string; run: () => void; emphasized?: boolean }[];
   externallyTimed?: boolean;
   onInteraction?: (held: boolean) => void;
   jobId?: string;
@@ -39,6 +40,7 @@ interface NotificationDetail {
 }
 
 type Notification = NotificationDetail & { id: string };
+type Announcement = Pick<Notification, "id" | "kind" | "message">;
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 const shortLifetime = 5_000;
@@ -109,7 +111,12 @@ export function useNotifications() {
   return useContext(NotificationContext);
 }
 
-const icons = { success: Check, info: Info, error: CircleAlert, undo: Info };
+const icons = {
+  success: CircleCheck,
+  info: Info,
+  error: CircleAlert,
+  undo: CircleMinus,
+};
 
 function NotificationCard({
   item,
@@ -125,6 +132,7 @@ function NotificationCard({
   const present = useIsPresent();
   const previousFocus = useRef<HTMLElement | null>(null);
   const Icon = icons[item.kind];
+  const isRemoval = Boolean(item.removalId);
   useNotificationExpiry(
     item.id,
     item.externallyTimed
@@ -135,6 +143,39 @@ function NotificationCard({
     paused || !present,
     dismiss,
   );
+
+  const actions = item.actions && (
+    <div className="notification-actions">
+      {item.actions.map(({ label, run, emphasized }) => (
+        <button
+          className={
+            emphasized ? "secondary notification-action-emphasized" : "secondary"
+          }
+          type="button"
+          key={label}
+          onClick={run}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+  const dismissButton = (
+    <button
+      className="secondary notification-dismiss"
+      type="button"
+      aria-label={item.dismissLabel || "Dismiss notification"}
+      onClick={() => {
+        if (previousFocus.current?.isConnected)
+          previousFocus.current.focus({ preventScroll: true });
+        dismiss();
+        item.onDismiss?.();
+      }}
+    >
+      <X size={16} aria-hidden="true" />
+    </button>
+  );
+
   return (
     <motion.div
       className="notification-slot"
@@ -142,7 +183,7 @@ function NotificationCard({
       transition={{ layout: { duration: reduced ? 0 : 0.22 } }}
     >
       <motion.div
-        className={`notification-card${item.removalId ? " removal-feedback-notice" : ""}`}
+        className={`notification-card${isRemoval ? " removal-feedback-notice" : ""}`}
         initial={reduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         exit={reduced ? { opacity: 1, y: 0 } : { opacity: 0, y: 5 }}
@@ -166,37 +207,23 @@ function NotificationCard({
             previousFocus.current = event.relatedTarget;
         }}
       >
-        <Icon size={17} aria-hidden="true" className="notification-icon" />
+        <Icon size={18} aria-hidden="true" className="notification-icon" />
         <div className="notification-content">
-          <p>{item.message}</p>
-          {item.actions && (
-            <div className="notification-actions">
-              {item.actions.map(({ label, run }) => (
-                <button
-                  className="secondary"
-                  type="button"
-                  key={label}
-                  onClick={run}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
+          <p>
+            {item.heading ? (
+              <>
+                <strong className="notification-heading">
+                  {item.heading}
+                </strong>{" "}
+                <span className="notification-description">{item.message}</span>
+              </>
+            ) : (
+              item.message
+            )}
+          </p>
+          {actions}
         </div>
-        <button
-          className="secondary notification-dismiss"
-          type="button"
-          aria-label={item.dismissLabel || "Dismiss notification"}
-          onClick={() => {
-            if (previousFocus.current?.isConnected)
-              previousFocus.current.focus({ preventScroll: true });
-            dismiss();
-            item.onDismiss?.();
-          }}
-        >
-          <X size={16} aria-hidden="true" />
-        </button>
+        {dismissButton}
       </motion.div>
     </motion.div>
   );
@@ -207,19 +234,43 @@ function useNotificationHost() {
   useLayoutEffect(() => {
     const element = document.createElement("div");
     element.className = "notification-host";
+    let board: HTMLElement | null = null;
+    const positionBesideInspector = () => {
+      if (!board) return;
+      const { left, width } = board.getBoundingClientRect();
+      element.style.setProperty("--notification-board-left", `${left}px`);
+      element.style.setProperty("--notification-board-width", `${width}px`);
+    };
+    const resizeObserver =
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(positionBesideInspector);
     const place = () => {
-      const modal = Array.from(document.querySelectorAll("dialog:modal")).at(
-        -1,
-      );
-      const anchor =
-        modal &&
-        Array.from(modal.querySelectorAll("[data-notification-anchor]")).find(
-          (candidate) => candidate.closest("dialog") === modal,
-        );
+      const modal = Array.from(document.querySelectorAll("dialog:modal")).at(-1);
+      const anchor = Array.from(
+        modal?.querySelectorAll("[data-notification-anchor]") ?? [],
+      ).find((candidate) => candidate.closest("dialog") === modal);
       const parent = anchor ?? document.body;
       if (element.parentElement !== parent) parent.appendChild(element);
+
+      const nextBoard = modal
+        ? null
+        : document.querySelector<HTMLElement>(
+            ".discover-screen.has-desktop-inspector > .discover-results",
+          );
+      if (nextBoard === board) return;
+      resizeObserver?.disconnect();
+      board = nextBoard;
+      element.toggleAttribute("data-notification-board", Boolean(board));
+      if (!board) return;
+
+      positionBesideInspector();
+      resizeObserver?.observe(board);
+      // The workbench's minimum board width can hold steady while the rail moves it.
+      if (board.parentElement) resizeObserver?.observe(board.parentElement);
     };
     place();
+    window.addEventListener("resize", positionBesideInspector);
     const frame = requestAnimationFrame(() => setHost(element));
     const observer = new MutationObserver(place);
     observer.observe(document.body, {
@@ -231,6 +282,8 @@ function useNotificationHost() {
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
+      resizeObserver?.disconnect();
+      window.removeEventListener("resize", positionBesideInspector);
       element.remove();
     };
   }, []);
@@ -252,7 +305,7 @@ function NotificationViewport({
   const viewport = useRef<HTMLDivElement>(null);
   const held = hovered || focused;
   const announced = useRef(new Map<string, string>());
-  const [announcements, setAnnouncements] = useState<Notification[]>([]);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
 
   useEffect(() => {
     const preference = window.matchMedia?.(reducedMotionQuery);
@@ -280,13 +333,18 @@ function NotificationViewport({
   }, [items, held]);
   useEffect(() => {
     if (!host) return;
-    const next = items.filter(
+    const entries = items.map(({ id, kind, heading, message }) => ({
+      id,
+      kind,
+      message: heading ? `${heading} ${message}` : message,
+    }));
+    const next = entries.filter(
       (item) => announced.current.get(item.id) !== item.message,
     );
-    announced.current = new Map(items.map((item) => [item.id, item.message]));
+    announced.current = new Map(entries.map((item) => [item.id, item.message]));
     setAnnouncements((current) => [
       ...current.filter((entry) =>
-        items.some(
+        entries.some(
           (item) => item.id === entry.id && item.message === entry.message,
         ),
       ),

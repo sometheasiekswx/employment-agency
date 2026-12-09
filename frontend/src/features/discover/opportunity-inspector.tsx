@@ -915,6 +915,7 @@ export function OpportunityInspector({
         </div>
       </div>
       <footer className="discover-inspector-footer">
+        <div data-notification-anchor />
         <div className="discover-inspector-actions">
           {removed && !application && onRestore ? (
             <Action
@@ -998,7 +999,6 @@ export function OpportunityInspector({
             </button>
           )}
         </div>
-        <div data-notification-anchor />
         {mobile && saveError && (
           <p
             ref={saveErrorNotice}

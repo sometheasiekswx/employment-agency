@@ -102,9 +102,24 @@ it("allows queued Undo during removal and offers retry for an error", async () =
   expect(await screen.findByRole("region", { name: "Opportunity removal" })).toHaveTextContent(
     "Removing Cloud Engineer · Example Cloud.",
   );
+  const politeAnnouncement = document.querySelector(
+    '.notification-host [aria-live="polite"]',
+  );
+  await waitFor(() =>
+    expect(politeAnnouncement).toHaveTextContent(
+      /^Removing Cloud Engineer · Example Cloud\.$/,
+    ),
+  );
   expect(screen.queryByRole("button", { name: "Add reason" })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
   expect(callbacks.onUndo).toHaveBeenCalledOnce();
+
+  view.rerender(<RemovalFeedback {...callbacks} />);
+  await waitFor(() =>
+    expect(politeAnnouncement).toHaveTextContent(
+      /^Removed Cloud Engineer · Example Cloud\.$/,
+    ),
+  );
 
   view.rerender(
     <RemovalFeedback
