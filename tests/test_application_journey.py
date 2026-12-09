@@ -534,13 +534,21 @@ class ApplicationJourney(unittest.TestCase):
 
             with patch('employment_agency.editor.load', side_effect=AssertionError('Editable source parsed')):
                 self.assertEqual(cv(token), (app_path / app['documents']['resume.pdf']).read_bytes())
+            # Authorization rejects the stale token before reading a body.
+            # This probe must not leave unread bytes on a closing connection.
+            stale = Request(origin + '/api/file', method='POST', headers={
+                'Content-Type': 'application/json', 'Origin': origin,
+                'X-Workspace-Token': 'old-workspace-token',
+            })
             with self.assertRaises(HTTPError) as rejected:
-                cv('old-workspace-token')
-            self.assertEqual(rejected.exception.code, 403)
+                urlopen(stale, timeout=3)
+            with rejected.exception as response:
+                self.assertEqual(response.code, 403)
             docx.write_bytes(b'An unverified disk edit')
             with self.assertRaises(HTTPError) as altered:
                 cv(token)
-            self.assertEqual(altered.exception.code, 400)
+            with altered.exception as response:
+                self.assertEqual(response.code, 400)
         finally:
             http.shutdown()
             http.server_close()
