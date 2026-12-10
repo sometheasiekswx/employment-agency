@@ -3,6 +3,8 @@
 import argparse
 from io import BytesIO
 from pathlib import Path
+import signal
+import sys
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
@@ -60,6 +62,8 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--global-search', action='store_true')
     args = parser.parse_args()
+    # The runner stops fixtures with SIGTERM. Exit normally so temporary files go too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     with TemporaryDirectory(prefix='ea-sqlite-browser-') as temp:
         workspace = Workspace(Path(temp) / 'workspace', sqlite=True)
         configure(workspace.path, {'setup_complete': True, 'timezone': 'UTC'})

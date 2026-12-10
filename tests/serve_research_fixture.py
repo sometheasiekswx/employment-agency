@@ -5,6 +5,8 @@ from email.message import Message
 from io import BytesIO
 import json
 from pathlib import Path
+import signal
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -46,6 +48,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, required=True)
     args = parser.parse_args()
+    # The runner stops fixtures with SIGTERM. Exit normally so temporary files go too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     with tempfile.TemporaryDirectory(prefix='ea-research-browser-') as folder:
         workspace = store.Workspace(Path(folder), sqlite=True)
         configure(workspace.path, {'setup_complete': True, 'timezone': 'UTC'})

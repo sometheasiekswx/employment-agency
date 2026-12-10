@@ -3,6 +3,8 @@ import argparse
 import json
 import os
 from pathlib import Path
+import signal
+import sys
 import tempfile
 from unittest.mock import patch
 
@@ -15,6 +17,8 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8774)
     args = parser.parse_args()
+    # The runner stops fixtures with SIGTERM. Exit normally so temporary files go too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     with tempfile.TemporaryDirectory(prefix='employment-agency-folder-browser-') as temp:
         root = Path(temp).resolve()
         os.environ['EA_CONFIG_HOME'] = str(root / 'config')

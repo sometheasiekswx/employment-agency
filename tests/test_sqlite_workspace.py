@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import unittest
+import zipfile
 from unittest.mock import patch
 
 from employment_agency import packages, store
@@ -73,6 +74,98 @@ class SQLiteWorkspace(unittest.TestCase):
                     copy.close()
         with self.assertRaisesRegex(ValueError, 'database is missing'):
             store.Workspace(git, create=False)
+
+    def package(self):
+        _, profile, job = self.seed()
+        self.convert()
+        return self.s.action('local-package', {'job_id': job['id'], 'profile_id': profile['id']})
+
+    def recovery_objects(self, root):
+        return {path.name: path.read_bytes() for path in (root / '.recovery/objects').iterdir()}
+
+    def rewrite(self, source, target, change):
+        """Edit a backup and give it matching checksums."""
+        with zipfile.ZipFile(source) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        files.pop('checksums.json')
+        portable = json.loads(files['state.json'])
+        change(portable, files)
+        files['state.json'] = store.encode(portable)
+        files['checksums.json'] = store.encode({name: store.digest(body) for name, body in files.items()})
+        with zipfile.ZipFile(target, 'w') as archive:
+            for name, body in files.items():
+                archive.writestr(name, body)
+        return target
+
+    def test_backup_stores_documents_once_and_restores_every_recovery_copy(self):
+        app = self.package()
+        before = self.recovery_objects(self.w.path)
+        backup = self.w.export(self.root / 'once.zip')
+        with zipfile.ZipFile(backup) as archive:
+            names = archive.namelist()
+            portable = json.loads(archive.read('state.json'))
+            checks = json.loads(archive.read('checksums.json'))
+            self.assertEqual(checks, {name: store.digest(archive.read(name)) for name in names if name != 'checksums.json'})
+        self.assertFalse([name for name in names if name.startswith('.recovery/objects/')])
+        self.assertEqual(set(portable['recovery_copies']), before.keys())
+        restored = self.root / 'once'
+        store.restore(backup, restored)
+        self.assertEqual(self.recovery_objects(restored), before)
+        # An edited document can still be replaced from the restored originals.
+        self.assertEqual(packages.changed(restored, app), [])
+        packages.path_for(restored, app, 'resume.pdf').write_bytes(b'damaged')
+        self.assertEqual(len(packages.changed(restored, app)), 1)
+        self.assertEqual(self.recovery_objects(restored), before)
+
+    def test_backup_keeps_recovery_originals_that_differ_from_the_current_file(self):
+        app = self.package()
+        path = packages.path_for(self.w.path, app, 'resume.pdf')
+        original = path.read_bytes()
+        key = store.digest(original)
+        path.write_bytes(b'edited outside the app')
+        damaged = next(item for item in sorted((self.w.path / '.recovery/objects').iterdir()) if item.name != key)
+        damaged.write_bytes(b'unreadable')
+        before = self.recovery_objects(self.w.path)
+        backup = self.w.export(self.root / 'edited.zip')
+        with zipfile.ZipFile(backup) as archive:
+            self.assertEqual(archive.read('.recovery/objects/' + key), original)
+            self.assertEqual(archive.read('.recovery/objects/' + damaged.name), b'unreadable')
+        restored = self.root / 'edited'
+        store.restore(backup, restored)
+        self.assertEqual(self.recovery_objects(restored), before)
+        self.assertEqual((restored / path.relative_to(self.w.path)).read_bytes(), b'edited outside the app')
+
+    def test_earlier_backups_with_repeated_documents_still_restore(self):
+        self.package()
+        before = self.recovery_objects(self.w.path)
+
+        def earlier(portable, files):
+            for key in portable.pop('recovery_copies'):
+                files['.recovery/objects/' + key] = before[key]
+            portable['schema'] = 3
+
+        backup = self.rewrite(self.w.export(self.root / 'new.zip'), self.root / 'earlier.zip', earlier)
+        store.restore(backup, self.root / 'earlier')
+        self.assertEqual(self.recovery_objects(self.root / 'earlier'), before)
+
+    def test_backup_with_invalid_recovery_list_is_refused(self):
+        self.package()
+        backup = self.w.export(self.root / 'valid.zip')
+        changes = {
+            'missing list': lambda portable, files: portable.pop('recovery_copies'),
+            'unknown document': lambda portable, files: portable['recovery_copies'].append('0' * 64),
+            'unsafe name': lambda portable, files: portable['recovery_copies'].append('../../outside'),
+            'repeated document': lambda portable, files: portable['recovery_copies'].append(portable['recovery_copies'][0]),
+            'conflicting file': lambda portable, files: files.update(
+                {'.recovery/objects/' + portable['recovery_copies'][0]: b'other'}),
+        }
+        for label, change in changes.items():
+            with self.subTest(label):
+                target = self.root / label.replace(' ', '-')
+                archive = self.rewrite(backup, self.root / (target.name + '.zip'), change)
+                with self.assertRaisesRegex(ValueError, 'Invalid recovery documents'):
+                    store.restore(archive, target)
+                self.assertFalse(target.exists())
 
     def test_small_snapshot_update_and_repair_after_interruption(self):
         self.seed()
