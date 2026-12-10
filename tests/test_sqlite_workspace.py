@@ -167,6 +167,64 @@ class SQLiteWorkspace(unittest.TestCase):
                     store.restore(archive, target)
                 self.assertFalse(target.exists())
 
+    def test_backup_with_a_recovery_path_that_differs_only_by_case_is_refused(self):
+        self.package()
+        backup = self.rewrite(self.w.export(self.root / 'valid.zip'), self.root / 'case.zip', lambda portable, files:
+                              files.update({'.recovery/Objects/' + portable['recovery_copies'][0]: b'other'}))
+        with self.assertRaisesRegex(ValueError, 'Duplicate archive paths'):
+            store.restore(backup, self.root / 'case')
+        self.assertFalse((self.root / 'case').exists())
+
+    def test_backup_restores_empty_documents_and_copies_of_files_outside_applications(self):
+        self.package()
+        objects = self.w.path / '.recovery/objects'
+        for name, body in {'imports/note.txt': b'fictional note', 'imports/empty.txt': b''}.items():
+            (self.w.path / name).parent.mkdir(exist_ok=True)
+            (self.w.path / name).write_bytes(body)
+            (objects / store.digest(body)).write_bytes(body)
+        before = self.recovery_objects(self.w.path)
+        backup = self.w.export(self.root / 'other.zip')
+        with zipfile.ZipFile(backup) as archive:
+            self.assertEqual(set(json.loads(archive.read('state.json'))['recovery_copies']), before.keys())
+        store.restore(backup, self.root / 'other')
+        self.assertEqual(self.recovery_objects(self.root / 'other'), before)
+
+    def test_json_backup_keeps_every_recovery_copy(self):
+        _, profile, job = self.seed()
+        self.s.action('local-package', {'job_id': job['id'], 'profile_id': profile['id']})
+        before = self.recovery_objects(self.w.path)
+        self.assertTrue(before)
+        backup = self.w.export(self.root / 'json.zip')
+        store.restore(backup, self.root / 'json')
+        self.assertEqual(self.recovery_objects(self.root / 'json'), before)
+
+    def test_size_limit_counts_a_stored_document_once(self):
+        app = self.package()
+        copies = sum(map(len, self.recovery_objects(self.w.path).values()))
+        with zipfile.ZipFile(self.w.export(self.root / 'measure.zip')) as archive:
+            stored = sum(info.file_size for info in archive.infolist())
+            records = sum(archive.getinfo(name).file_size for name in ('state.json', 'checksums.json'))
+        self.assertGreater(copies, records + 1000)
+        with patch.object(store, 'ARCHIVE_LIMIT', stored + 1000):
+            backup = self.w.export(self.root / 'within.zip')
+            store.restore(backup, self.root / 'within')
+        with patch.object(store, 'ARCHIVE_LIMIT', stored - 1000), self.assertRaisesRegex(ValueError, 'Archive too large'):
+            self.w.export(self.root / 'records.zip')
+        # An original that differs from the current file is stored, so it counts.
+        packages.path_for(self.w.path, app, 'resume.pdf').write_bytes(b'edited outside the app')
+        with patch.object(store, 'ARCHIVE_LIMIT', stored - records - 1000), \
+                self.assertRaisesRegex(ValueError, 'Archive too large'):
+            self.w.export(self.root / 'originals.zip')
+        self.assertFalse((self.root / 'records.zip').exists())
+        self.assertFalse((self.root / 'originals.zip').exists())
+
+    def test_unzipped_backup_explains_that_it_must_be_restored(self):
+        self.package()
+        with zipfile.ZipFile(self.w.export(self.root / 'folder.zip')) as archive:
+            archive.extractall(self.root / 'folder')
+        with self.assertRaisesRegex(ValueError, 'database is missing'):
+            store.Workspace(self.root / 'folder', create=False)
+
     def test_small_snapshot_update_and_repair_after_interruption(self):
         self.seed()
         self.s.action('job', {'title': 'Second role', 'description': 'Fictional vacancy', 'employer': 'Example'})

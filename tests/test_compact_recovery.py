@@ -47,15 +47,29 @@ class CompactRecovery(unittest.TestCase):
         (self.workspace / 'workspace.lock.json').write_text(
             json.dumps({'python': str(self.root.resolve() / name / 'release-env/bin/python')}))
 
-    def run_script(self, *arguments):
-        return subprocess.run([sys.executable, str(SCRIPT), *map(str, arguments)], capture_output=True, text=True)
+    def run_script(self, *arguments, **environment):
+        return subprocess.run([sys.executable, str(SCRIPT), *map(str, arguments)], capture_output=True, text=True,
+                              env={**os.environ, **environment})
 
-    def compact(self, *arguments):
-        return self.run_script(self.root, '--workspace', self.workspace, *arguments)
+    def compact(self, *arguments, **environment):
+        return self.run_script(self.root, '--workspace', self.workspace, *arguments, **environment)
+
+    def compacted(self):
+        result = self.compact('--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def export(self, name, body, *, recent=False):
+        path = self.workspace / '.runtime/exports' / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+        if not recent:
+            os.utime(path, (1, 1))
+        return path
 
     def contents(self):
-        return {path.relative_to(self.root).as_posix(): path.read_bytes()
-                for path in self.root.rglob('*') if path.is_file()}
+        return {path.relative_to(self.root.parent).as_posix(): path.read_bytes()
+                for path in self.root.parent.rglob('*') if path.is_file()}
 
     def assert_rebuilds(self, name):
         result = self.run_script('--rebuild', self.root / name / 'pre-upgrade-workspace.zip')
@@ -63,66 +77,125 @@ class CompactRecovery(unittest.TestCase):
         self.assertEqual((self.root / name / 'pre-upgrade-workspace.zip').read_bytes(), self.backups[name])
 
     def test_preview_changes_nothing(self):
+        self.export('old.zip', self.backups['second'] + b'exported later')
         before = self.contents()
         result = self.compact()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Nothing was changed', result.stdout)
         self.assertEqual(self.contents(), before)
 
-    def test_earlier_backups_rebuild_exactly_after_compaction(self):
-        result = self.compact('--apply')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        installed, earlier = self.root / 'second', self.root / 'first'
-        self.assertEqual((installed / 'pre-upgrade-workspace.zip').read_bytes(), self.backups['second'])
-        self.assertTrue((installed / 'source/README.md').is_file())
-        self.assertFalse((installed / 'source/frontend/node_modules').exists())
-        self.assertFalse((earlier / 'source').exists())
-        self.assertFalse((earlier / 'restored-workspace').exists())
-        self.assertFalse((earlier / 'pre-upgrade-workspace.zip').exists())
-        self.assertLess((earlier / 'pre-upgrade-workspace.zip.zst').stat().st_size, 10_000)
-        for name in self.backups:
-            for kept in ('wheel/app.whl', 'release-env/bin/python', 'source.tar.gz', 'package-verification.json'):
-                self.assertTrue((self.root / name / kept).is_file())
+    def test_only_rebuildable_files_are_removed(self):
+        for path in ('source/workspace/state.json', 'source/.git/HEAD', 'source/.env', 'restored-workspace/new.json'):
+            (self.root / 'first' / path).parent.mkdir(exist_ok=True)
+            (self.root / 'first' / path).write_bytes(b'exists nowhere else')
+        before = self.contents()
+        result = self.compacted()
+        self.assertIn('keep restored-workspace', result.stdout)
+        after = self.contents()
+        backups = {f'recovery/{name}/pre-upgrade-workspace.zip' for name in ('first', 'third')}
+        dependencies = {f'recovery/{name}/source/frontend/node_modules/package/index.js' for name in self.backups}
+        self.assertEqual(before.keys() - after.keys(), backups | dependencies)
+        self.assertEqual(after.keys() - before.keys(), {path + end for path in backups for end in ('.zst', '.json')})
+        self.assertEqual({name: after[name] for name in before.keys() & after.keys()},
+                         {name: before[name] for name in before.keys() & after.keys()})
+        self.assertLess((self.root / 'first/pre-upgrade-workspace.zip.zst').stat().st_size, 10_000)
         self.assert_rebuilds('first')
         self.assert_rebuilds('third')
 
+    def test_linked_folders_outside_the_release_are_left_alone(self):
+        checkout = self.root.parent / 'checkout'
+        shutil.move(self.root / 'first/source', checkout)
+        try:
+            (self.root / 'first/source').symlink_to(checkout, target_is_directory=True)
+        except OSError:
+            self.skipTest('This account cannot create links')
+        self.compacted()
+        self.assertTrue((checkout / 'frontend/node_modules/package/index.js').is_file())
+
     def test_backups_still_rebuild_after_a_later_upgrade(self):
-        self.compact('--apply')
+        self.compacted()
         self.backups['fourth'] = self.backups['second'] + b'later records'
         self.release('fourth', self.backups['fourth'])
         self.install('fourth')
-        result = self.compact('--apply')
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.compacted()
         self.assertFalse((self.root / 'second/pre-upgrade-workspace.zip').exists())
         self.assert_rebuilds('first')
         self.assert_rebuilds('second')
 
+    def test_returning_to_an_earlier_release_keeps_every_backup(self):
+        self.compacted()
+        self.install('first')
+        result = self.compact('--apply')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('--rebuild', result.stderr)
+        self.assert_rebuilds('first')
+        self.compacted()
+        # Other backups now need this ZIP, so no leftover delta may suggest deleting it.
+        self.assertFalse((self.root / 'first/pre-upgrade-workspace.zip.zst').exists())
+        self.assertEqual((self.root / 'first/pre-upgrade-workspace.zip').read_bytes(), self.backups['first'])
+        self.assert_rebuilds('second')
+        self.assert_rebuilds('third')
+
     def test_older_exports_shrink_and_rebuild_at_their_recorded_path(self):
-        exports = self.workspace / '.runtime/exports'
-        exports.mkdir(parents=True)
         body = self.backups['second'] + b'exported later'
         unrelated = random.Random(8).randbytes(50_000)
-        for name, content in {'old': body, 'recent': body, 'unrelated': unrelated}.items():
-            (exports / f'{name}.zip').write_bytes(content)
-            if name != 'recent':
-                os.utime(exports / f'{name}.zip', (1, 1))
-        result = self.compact('--apply')
+        old, kept = self.export('old.zip', body), self.export('unrelated.zip', unrelated)
+        recent = self.export('recent.zip', body, recent=True)
+        self.compacted()
+        self.assertEqual(recent.read_bytes(), body)
+        self.assertEqual(kept.read_bytes(), unrelated)
+        self.assertFalse(old.exists())
+        result = self.run_script('--rebuild', old)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((exports / 'recent.zip').read_bytes(), body)
-        self.assertEqual((exports / 'unrelated.zip').read_bytes(), unrelated)
-        self.assertFalse((exports / 'old.zip').exists())
-        result = self.run_script('--rebuild', exports / 'old.zip')
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual((exports / 'old.zip').read_bytes(), body)
+        self.assertEqual(old.read_bytes(), body)
 
-    def test_unverified_files_are_kept(self):
+    def test_unverified_backups_are_kept_and_the_rest_is_processed(self):
         (self.root / 'first/pre-upgrade-workspace.zip').write_bytes(b'changed')
-        (self.root / 'third/source.tar.gz').write_bytes(b'changed')
-        result = self.compact('--apply')
-        self.assertIn('does not match its recorded checksum', result.stdout)
+        (self.root / 'first/backup-sha256.txt').write_text('')
+        result = self.compacted()
+        self.assertIn('could not be verified', result.stdout)
         self.assertEqual((self.root / 'first/pre-upgrade-workspace.zip').read_bytes(), b'changed')
-        self.assertTrue((self.root / 'first/restored-workspace').is_dir())
-        self.assertTrue((self.root / 'third/source/README.md').is_file())
+        self.assertFalse((self.root / 'third/pre-upgrade-workspace.zip').exists())
+
+    def test_a_backup_that_cannot_be_stored_is_reported_and_kept(self):
+        first = self.root / 'first/pre-upgrade-workspace.zip'
+        first.unlink()
+        os.link(self.root / 'second/pre-upgrade-workspace.zip', first)
+        (self.root / 'first/backup-sha256.txt').write_text(sha(self.backups['second']))
+        own = self.export('own.zip', self.backups['second'] + b'exported later')
+        own.with_name('own.zip.zst').write_bytes(b'made by someone else')
+        result = self.compact('--apply')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('2 could not be processed', result.stderr)
+        self.assertEqual(first.read_bytes(), self.backups['second'])
+        self.assertTrue(own.is_file())
+        self.assertEqual(own.with_name('own.zip.zst').read_bytes(), b'made by someone else')
+        self.assert_rebuilds('third')
+
+    @unittest.skipIf(os.name == 'nt', 'The stand-in command is a shell script')
+    def test_originals_stay_when_a_delta_does_not_recreate_them(self):
+        tools = self.root.parent / 'tools'
+        tools.mkdir()
+        # Report success, but add a byte to everything that is unpacked.
+        (tools / 'zstd').write_text(f'''#!/bin/sh
+"{shutil.which('zstd')}" "$@" || exit $?
+case " $* " in *" -d "*) for target; do :; done; printf X >> "$target";; esac
+''')
+        (tools / 'zstd').chmod(0o755)
+        self.export('old.zip', self.backups['second'] + b'exported later')
+        before = {name: body for name, body in self.contents().items() if name.endswith('.zip')}
+        result = self.compact('--apply', PATH=f'{tools}{os.pathsep}{os.environ["PATH"]}')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('does not recreate it', result.stdout)
+        after = self.contents()
+        self.assertEqual({name: body for name, body in after.items() if name.endswith('.zip')}, before)
+        self.assertFalse([name for name in after if name.endswith('.zst')])
+
+    def test_missing_zstd_stops_before_anything_changes(self):
+        before = self.contents()
+        result = self.compact('--apply', PATH='')
+        self.assertIn('Install the zstd command', result.stderr)
+        self.assertEqual(self.contents(), before)
 
     def test_stops_without_a_verified_installed_release(self):
         (self.root / 'second/backup-sha256.txt').write_text('0' * 64)
@@ -130,15 +203,35 @@ class CompactRecovery(unittest.TestCase):
         self.assertIn('no verified backup', self.compact('--apply').stderr)
         self.assertEqual(self.contents(), before)
         self.install('elsewhere')
+        before = self.contents()
         self.assertIn('does not point to a release', self.compact('--apply').stderr)
         self.assertEqual(self.contents(), before)
 
-    def test_changed_base_is_reported_instead_of_rebuilding_wrong_data(self):
-        self.compact('--apply')
+    def test_leftovers_of_an_interrupted_run_are_cleared(self):
+        leftover = self.root / 'first/.compact-recovery-stopped'
+        leftover.mkdir()
+        (leftover / 'check.zip').write_bytes(b'partial')
+        self.compacted()
+        self.assertFalse(leftover.exists())
+
+    def test_rebuild_refuses_wrong_data_and_existing_files(self):
+        self.compacted()
+        backup = self.root / 'first/pre-upgrade-workspace.zip'
+        record = backup.with_name(backup.name + '.json')
+        valid = record.read_text()
+        record.write_text(json.dumps({**json.loads(valid), 'sha256': '0' * 64}))
+        self.assertIn('failed its checksum', self.run_script('--rebuild', backup).stderr)
+        self.assertFalse(backup.exists())
+        record.write_text(valid)
+        backup.write_bytes(b'already here')
+        self.assertIn('already exists', self.run_script('--rebuild', backup).stderr)
+        self.assertEqual(backup.read_bytes(), b'already here')
+        backup.unlink()
         (self.root / 'second/pre-upgrade-workspace.zip').write_bytes(b'changed')
-        result = self.run_script('--rebuild', self.root / 'first/pre-upgrade-workspace.zip')
-        self.assertIn('cannot be rebuilt', result.stderr)
-        self.assertFalse((self.root / 'first/pre-upgrade-workspace.zip').exists())
+        self.assertIn('cannot be rebuilt', self.run_script('--rebuild', backup).stderr)
+        (self.root / 'second/pre-upgrade-workspace.zip').unlink()
+        self.assertIn('is missing', self.run_script('--rebuild', backup).stderr)
+        self.assertFalse(backup.exists())
 
 
 if __name__ == '__main__':

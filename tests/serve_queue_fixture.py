@@ -3,13 +3,11 @@ import argparse
 import json
 import os
 from pathlib import Path
-import signal
-import sys
-import tempfile
 
 from employment_agency.server import server
 from employment_agency.service import Service
 from employment_agency.store import Workspace
+from fixture_folder import fixture_folder
 from test_workflow import Workflow
 
 
@@ -63,9 +61,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8782)
     args = parser.parse_args()
-    # The runner stops fixtures with SIGTERM. Exit normally so temporary files go too.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
-    with tempfile.TemporaryDirectory(prefix='employment-agency-queue-fixture-') as directory:
+    with fixture_folder(prefix='employment-agency-queue-fixture-') as directory:
         os.environ['EA_CONFIG_HOME'] = str(Path(directory) / 'config')
         workspace = Workspace(Path(directory) / 'workspace')
         service = Service(workspace)

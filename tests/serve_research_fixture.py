@@ -5,9 +5,6 @@ from email.message import Message
 from io import BytesIO
 import json
 from pathlib import Path
-import signal
-import sys
-import tempfile
 from unittest.mock import patch
 
 from PIL import Image
@@ -18,6 +15,7 @@ from employment_agency.string_access import StringAccess
 from employment_agency.server import server
 from employment_agency.service import Service
 from employment_agency.workspaces import configure
+from fixture_folder import fixture_folder
 
 
 def page(url, **kwargs):
@@ -48,9 +46,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, required=True)
     args = parser.parse_args()
-    # The runner stops fixtures with SIGTERM. Exit normally so temporary files go too.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
-    with tempfile.TemporaryDirectory(prefix='ea-research-browser-') as folder:
+    with fixture_folder(prefix='ea-research-browser-') as folder:
         workspace = store.Workspace(Path(folder), sqlite=True)
         configure(workspace.path, {'setup_complete': True, 'timezone': 'UTC'})
         service = Service(workspace)

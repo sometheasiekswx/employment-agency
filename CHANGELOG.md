@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- Private workspace exports store each application document once instead of twice. On a workspace with about 1,000 application versions, the ZIP is 36% smaller and both export and restore are faster. Workspaces that had reached the 1 GB export limit because of the repeated copies can be exported again. Restoring recreates every recovery copy and earlier ZIPs still restore; version 0.9.0 and earlier cannot restore the new ZIPs. [Backups](docs/running-locally.md#sqlite-workspaces-and-backups)
-- `scripts/compact-recovery.py` shrinks the folders kept after upgrades and the workspace's older exports while keeping every backup recoverable. [Reclaim space](docs/running-locally.md#reclaim-space-after-upgrades)
+- Exports of SQLite workspaces store each application document once instead of twice. On a workspace with about 1,000 application versions, the ZIP is 36% smaller and both export and restore are faster. Workspaces that had reached the 1 GB export limit because of the repeated copies can be exported again. Restoring recreates every recovery copy and earlier ZIPs still restore; version 0.9.0 and earlier cannot restore the new ZIPs. [Backups](docs/running-locally.md#sqlite-workspaces-and-backups)
+- `scripts/compact-recovery.py` shrinks the backups kept after upgrades and the workspace's older exports, and removes installed dependencies and build caches. Every backup can be rebuilt byte for byte. [Reclaim space](docs/running-locally.md#reclaim-space-after-upgrades)
 
 ## 0.9.0 — 7 December 2026
 

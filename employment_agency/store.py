@@ -21,6 +21,7 @@ EXPORT_DIRS = ('applications', 'imports', 'master', 'templates', 'research',
 EXCLUDED_DIRS = {'.git', '.github', '.local', '.runtime', '.venv', 'node_modules',
                  '__pycache__', '.cache', '.build', 'graphify-out', 'output'}
 ARCHIVE_MANIFEST = 'checksums.json'
+ARCHIVE_LIMIT = 1024 * 1024 * 1024
 # Each recovery object is named by the SHA-256 of the document it preserves.
 RECOVERY_OBJECTS = '.recovery/objects/'
 
@@ -72,7 +73,7 @@ def atomic(path, data, *, staging=None):
 
 def validate_archive_entries(entries):
     entries = list(entries)
-    if len(entries) > 100000 or sum(size for _, size in entries) > 1024 * 1024 * 1024:
+    if len(entries) > 100000 or sum(size for _, size in entries) > ARCHIVE_LIMIT:
         raise ValueError("Archive too large")
     names = [name for name, _ in entries]
     if len(names) != len({PurePosixPath(name).as_posix().casefold() for name in names}):
@@ -173,7 +174,7 @@ class Workspace:
             raise
 
     def open_state(self, path, create, *, sqlite=False, recover=True):
-        from .sqlite_workspace import DATABASE, SQLiteState, ensure_git_rules, is_sqlite
+        from .sqlite_workspace import DATABASE, STORAGE, SQLiteState, ensure_git_rules
         from .workspaces import inside
 
         if inside(self.path, DATABASE).exists():
@@ -181,7 +182,7 @@ class Workspace:
             state = self.database.read()
         elif path.exists():
             state = json.loads(path.read_bytes())
-            if is_sqlite(state):
+            if isinstance(state, dict) and state.get('storage') == STORAGE:
                 raise ValueError('Workspace database is missing. Restore a verified backup or Git snapshot.')
         elif create:
             state = initial_state()
@@ -311,9 +312,10 @@ class Workspace:
             # Write application documents before their recovery copies. A copy
             # whose exact bytes are already in the archive is listed, not repeated.
             names = sorted(files, key=lambda name: name.startswith(RECOVERY_OBJECTS))
-            validate_archive_entries([(ARCHIVE_MANIFEST, 0), ('state.json', 0),
-                                      *((name, 0 if name.startswith(RECOVERY_OBJECTS) else files[name].stat().st_size)
-                                        for name in names)])
+            # They count towards the limit below only when they have to be written.
+            validate_archive_entries([(ARCHIVE_MANIFEST, 0), ('state.json', 0), *(
+                (name, 0 if self.database and name.startswith(RECOVERY_OBJECTS) else files[name].stat().st_size)
+                for name in names)])
             copies = []
             target.parent.mkdir(parents=True, exist_ok=True)
             out = os.fdopen(os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb')
@@ -333,7 +335,7 @@ class Workspace:
                         with path.open('rb') as source, archive.open(name, 'w') as member:
                             while chunk := source.read(128 * 1024):
                                 total += len(chunk)
-                                if total > 1024 * 1024 * 1024:
+                                if total > ARCHIVE_LIMIT:
                                     raise ValueError('Archive too large')
                                 sha.update(chunk)
                                 member.write(chunk)
@@ -385,6 +387,8 @@ def restore(archive, destination, *, reset_permissions=True, sqlite=False):
                         and portable.get('storage') == 'sqlite')
         if deduplicated:
             data.update(recovery_copies(portable, checks, data))
+            # Check the recreated paths like stored ones. Their content was already counted once.
+            validate_archive_entries((name, 0) for name in (ARCHIVE_MANIFEST, 'state.json', *data))
         sqlite_archive = deduplicated or is_sqlite(portable)
         if sqlite_archive:
             if not reset_permissions:

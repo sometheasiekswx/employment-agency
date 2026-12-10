@@ -91,15 +91,17 @@ To use the accepted candidate, stop the old runtime and launch the workspace exp
 
 ### Reclaim space after upgrades
 
-If you keep one recovery folder per release, with a `release-env`, `wheel`, `source` and `pre-upgrade-workspace.zip` in each, earlier releases can take more space than the app and workspace together. Preview the cleanup, then repeat it with `--apply`. It needs the [`zstd`](https://facebook.github.io/zstd/) command.
+If you keep one recovery folder per release, with a `release-env`, `wheel`, `source` and `pre-upgrade-workspace.zip` in each, earlier releases can take more space than the app and workspace together. Once the new release is accepted, and while no other release is being prepared, preview the cleanup. Then repeat it with `--apply`, which needs the [`zstd`](https://facebook.github.io/zstd/) command.
 
 ```sh
 python3 scripts/compact-recovery.py /path/to/recovery --workspace /path/to/private-workspace
 ```
 
-The script reads the installed release from `workspace.lock.json` and leaves that release's interpreter, wheel, source and backup ZIP in place. It removes dependencies, build caches and test restores that can be recreated. Each earlier backup, and each workspace export more than an hour old, becomes a small delta against the installed release's backup. The original is removed only after the delta has rebuilt it with the same SHA-256. Interpreters, wheels, source archives and verification records stay for every release. A file that fails its recorded checksum is left alone.
+The script reads the installed release from `workspace.lock.json` and keeps that release's backup ZIP. Every other release's backup, and each workspace export more than an hour old, becomes a small delta against it. The original is removed only after the delta has rebuilt it with the same SHA-256. A backup that fails its recorded checksum is left alone.
 
-To use an earlier backup, recreate the original ZIP first. The `.json` file beside each delta records its checksum and base. Keep the folder of every later release, because its backup is the base for the delta.
+In every release, the script also removes `source/frontend/node_modules` and the build caches, which `npm ci` and a build recreate. It keeps everything else, including source folders, interpreters and wheels. A `restored-workspace` folder is listed with its size but kept, because it may hold newer records. Delete it yourself if it was only a test.
+
+To use an earlier backup, recreate the original ZIP first. The `.json` file beside each delta records its checksum and base. Deltas, including those of workspace exports, depend on the backups in the recovery folder. Keep every release's backup files, and keep the recovery folder and workspace where they are.
 
 ```sh
 python3 scripts/compact-recovery.py --rebuild /path/to/recovery/earlier-release/pre-upgrade-workspace.zip
