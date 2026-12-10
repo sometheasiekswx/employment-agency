@@ -690,6 +690,14 @@ async function assertCompanyLogo(mark, expectedUrl, base) {
         .getByRole("button", { name: "Save reason", exact: true })
         .click();
       await reason.waitFor({ state: "hidden" });
+      // The confirmation fades in. Check its contrast once it is fully visible.
+      await page.waitForFunction(() =>
+        Array.from(document.querySelectorAll(".notification-card")).some(
+          (card) =>
+            card.textContent.includes("Removal reason saved.") &&
+            getComputedStyle(card).opacity === "1",
+        ),
+      );
       const feedbackAxe = await new AxeBuilder({ page })
         .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
         .analyze();
