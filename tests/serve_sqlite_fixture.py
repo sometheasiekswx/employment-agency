@@ -3,7 +3,6 @@
 import argparse
 from io import BytesIO
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from PIL import Image
@@ -13,6 +12,7 @@ from employment_agency.server import server
 from employment_agency.service import Service
 from employment_agency.store import Workspace
 from employment_agency.workspaces import configure
+from fixture_folder import fixture_folder
 
 
 def seed_global_search(service, profile):
@@ -60,7 +60,7 @@ if __name__ == '__main__':
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--global-search', action='store_true')
     args = parser.parse_args()
-    with TemporaryDirectory(prefix='ea-sqlite-browser-') as temp:
+    with fixture_folder(prefix='ea-sqlite-browser-') as temp:
         workspace = Workspace(Path(temp) / 'workspace', sqlite=True)
         configure(workspace.path, {'setup_complete': True, 'timezone': 'UTC'})
         service = Service(workspace)
