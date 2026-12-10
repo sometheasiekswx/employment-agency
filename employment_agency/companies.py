@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timezone
 from functools import lru_cache
 
 from . import matching
+from .salaries import has_amount
 from urllib.parse import unquote, urlsplit
 
 from .store import digest, encode, now, uid
@@ -714,7 +715,7 @@ def research(state, profile, job_ids):
             if seen.intersection(keys) or row['match']['hard_conflicts']:
                 continue
             seen.update(keys)
-            if not job.get('salary', {}).get('max') and not job.get('salary', {}).get('min'):
+            if not has_amount(job.get('salary')):
                 row['match']['unknowns'].append('Advertised pay is not listed')
             if (profile.get('needs_sponsorship') and job.get('sponsorship') != 'yes'
                     and job.get('eligibility') == 'confirmed'):

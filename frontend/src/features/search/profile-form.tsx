@@ -36,7 +36,8 @@ export const payPeriods = [
 ] as const;
 
 export function ProfileForm({ profile }: { profile?: Profile }) {
-  const { run, selectProfile } = useWorkspace();
+  const { run, selectProfile, state } = useWorkspace();
+  const floor = state?._workspace?.salary_floor;
   const listHelpId = useId();
   const locationsHelpId = useId();
   const hard = profile?.hard || ["roles", "locations"];
@@ -130,6 +131,9 @@ export function ProfileForm({ profile }: { profile?: Profile }) {
         name="needs_sponsorship"
         defaultChecked={profile?.needs_sponsorship}
       />
+      {floor && (
+        <p>The workspace minimum of {floor.currency} {floor.minimum.toLocaleString("en-US")} / {floor.period} applies to every profile.</p>
+      )}
       <div className="grid">
         <Field
           label="Private minimum base pay before tax"
@@ -137,19 +141,19 @@ export function ProfileForm({ profile }: { profile?: Profile }) {
           type="number"
           min="0"
           step="any"
-          defaultValue={profile?.minimum || 0}
+          defaultValue={profile?.minimum ?? floor?.minimum ?? 0}
         />
         <Field
           label="Currency"
           name="currency"
-          defaultValue={profile?.currency || "USD"}
+          defaultValue={profile?.currency || floor?.currency || "USD"}
         />
       </div>
       <Select
         label="Pay period"
         name="period"
         options={payPeriods}
-        defaultValue={profile?.period || "month"}
+        defaultValue={profile?.period || floor?.period || "month"}
       />
       <Select
         label="Document style"

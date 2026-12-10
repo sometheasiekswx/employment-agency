@@ -1,6 +1,7 @@
 import type { Application, Job } from "@/lib/models";
 import {
   advertisedSalary,
+  isSalaryEstimate,
   decisionDate,
   displayDate,
   known,
@@ -22,7 +23,7 @@ export function ApplicationDetails({
   const rows: [string, string | undefined, boolean?][] = [
     ["Location", job.location],
     ["Work arrangement", job.work_arrangement],
-    ["Advertised salary", advertisedSalary(job)],
+    [isSalaryEstimate(job) ? "Estimated salary" : "Advertised salary", advertisedSalary(job)],
     ["Listing posted", job.posted_at, true],
     ["Listing reposted", job.reposted_at, true],
     ["Application deadline", job.closes, true],

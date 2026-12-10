@@ -28,6 +28,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
   const [saved, setSaved] = useState<Job>();
   const [priorApplication, setPriorApplication] = useState(job?.prior_application || "none");
   const salary = typeof job?.salary === "object" ? job.salary : {};
+  const [estimated, setEstimated] = useState(Boolean(salary.estimate));
   return (
     <Form
       className="search-job-form"
@@ -45,6 +46,16 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
             currency: text(data, "salary_currency"),
             period: text(data, "salary_period"),
             basis: text(data, "salary_basis"),
+            ...(salary.conversion && salary.currency === text(data, "salary_currency")
+              ? { conversion: salary.conversion } : {}),
+            ...(estimated ? {
+              estimate: {
+                sources: text(data, "estimate_sources").split(/\s+/).filter(Boolean),
+                as_of: text(data, "estimate_date"),
+                reason: text(data, "estimate_reason"),
+                confidence: text(data, "estimate_confidence"),
+              },
+            } : {}),
           },
           expectation: {
             target: text(data, "expectation_target"),
@@ -196,15 +207,22 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
       />
       <details>
         <summary>Salary evidence and expectation</summary>
+        <Select
+          label="Salary source"
+          name="salary_source"
+          options={[["published", "Employer-published"], ["estimated", "Researched estimate (~)"]]}
+          value={estimated ? "estimated" : "published"}
+          onChange={(event) => setEstimated(event.target.value === "estimated")}
+        />
         <Field
-          label="Advertised minimum"
+          label={estimated ? "Estimated minimum" : "Advertised minimum"}
           name="salary_min"
           type="number"
           step="any"
           defaultValue={salary.min || 0}
         />
         <Field
-          label="Advertised maximum"
+          label={estimated ? "Estimated maximum" : "Advertised maximum"}
           name="salary_max"
           type="number"
           step="any"
@@ -237,6 +255,17 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
           )}
           defaultValue={salary.basis || ""}
         />
+        {estimated && <>
+          <TextArea label="Salary research URLs (one per line)" name="estimate_sources"
+            required defaultValue={salary.estimate?.sources.join("\n")} />
+          <Field label="Salary research date" name="estimate_date" type="date"
+            required defaultValue={salary.estimate?.as_of} />
+          <TextArea label="How the evidence supports this estimate" name="estimate_reason"
+            required defaultValue={salary.estimate?.reason} />
+          <Select label="Estimate confidence" name="estimate_confidence"
+            options={[["", "Select confidence"], ["low", "Low"], ["medium", "Medium"], ["high", "High"]]}
+            required defaultValue={salary.estimate?.confidence || ""} />
+        </>}
         <Field
           label="Proposed expectation"
           name="expectation_target"
@@ -247,10 +276,9 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
           name="expectation_basis"
           defaultValue={job?.expectation?.basis}
         />
-        <Field
+        <TextArea
           label="Salary source URL"
           name="expectation_source"
-          type="url"
           defaultValue={job?.expectation?.source}
         />
         <Select

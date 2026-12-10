@@ -37,6 +37,11 @@ const path = require("node:path");
       assert.ok(response.ok(), await response.text());
       return (await response.json()).result;
     };
+    for (const role of roles) {
+      await action("job-salary", { job_id: role.id, salary: {
+        min: 5200, max: 5600, currency: "CAD", period: "month", basis: "gross_base",
+      }});
+    }
     for (const role of roles.filter((job) => !job.hiring_employer_verified)) {
       await action("company-map", { job_id: role.id, employer_id: employer.id, confirmed: true });
     }

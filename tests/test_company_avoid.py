@@ -29,6 +29,9 @@ class CompanyAvoid(unittest.TestCase):
         self.w = store.Workspace(self.root / 'sqlite', sqlite=True)
         self.s = Service(self.w)
         _, self.profile, self.first = self.seed()
+        self.first = self.s.action('job', {**self.first, 'salary': {
+            'min': 5000, 'max': 5800, 'currency': 'CAD', 'period': 'month', 'basis': 'gross_base',
+        }})
         self.employer = self.s.action('company-map', {
             'job_id': self.first['id'], 'confirmed': True, 'requisition': 'first',
         })['employer_id']

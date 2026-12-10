@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 from .store import now, uid, digest, atomic, encode
+from . import salaries
 from . import companies, cover_letters, imports, sources, matching, documents, providers, packages, master, summaries, editor, run_progress
 from .workspaces import settings, configure, inside
 
@@ -33,6 +34,39 @@ def number(v):
     if not math.isfinite(n) or n < 0:
         raise ValueError("Expected a finite positive amount")
     return n
+
+
+def salary_record(salary):
+    if not isinstance(salary, dict):
+        raise ValueError("Expected a structured salary")
+    record = {
+        k: text(salary.get(k, ""), 100) for k in ("currency", "period", "basis")
+    }
+    try:
+        if any(isinstance(salary.get(k), bool) for k in ('min', 'max')):
+            raise ValueError("Salary amounts must be numbers")
+        record.update({k: number(salary.get(k, 0)) for k in ("min", "max")})
+    except (OverflowError, TypeError) as error:
+        raise ValueError("Salary amounts must be finite numbers") from error
+    if record["min"] and record["max"] and record["min"] > record["max"]:
+        raise ValueError("Salary minimum exceeds maximum")
+    if 'conversion' in salary:
+        conversion = salary['conversion']
+        if problem := salaries.conversion_problem(conversion):
+            raise ValueError(problem)
+        record['conversion'] = {key: conversion[key] for key in ('currency', 'rate', 'as_of', 'source')}
+    if "estimate" in salary:
+        record["estimate"] = salary["estimate"]
+        if problem := salaries.estimate_problem(record):
+            raise ValueError(problem)
+        evidence = salary["estimate"]
+        record["estimate"] = {key: evidence[key] for key in ("sources", "as_of", "confidence", "reason")}
+    return record
+
+
+def check_published_salary(previous, incoming):
+    if "estimate" in incoming and salaries.has_amount(previous) and "estimate" not in previous:
+        raise ValueError("Employer-published pay already exists. Keep the published salary.")
 
 
 def find(items, id):
@@ -692,6 +726,18 @@ class Service:
                 else:
                     s["profiles"].append(p)
             return p
+        if action == "job-salary":
+            salary = salary_record(a.get('salary', {}))
+            if problem := salaries.research_problem(salary):
+                raise ValueError(problem)
+            with self.w.edit() as state:
+                job = find(state['jobs'], a.get('job_id'))
+                previous = job.get('salary', {})
+                if 'expected_salary' in a and previous != a['expected_salary']:
+                    raise ValueError('Salary changed since review. Read the current salary before updating it.')
+                check_published_salary(previous, salary)
+                job['salary'] = salary
+            return {'job_id': job['id'], 'salary': salary}
         if action == "job":
             return self.add_job(a)
         if action in ('remove-job', 'restore-job', 'job-removal-reason'):
@@ -1256,11 +1302,7 @@ class Service:
         j["eligibility"] = a.get("eligibility", "unknown")
         if j["eligibility"] not in ("unknown", "confirmed", "conflict"):
             raise ValueError("Invalid eligibility")
-        salary = a.get("salary", {})
-        j["salary"] = {
-            k: text(salary.get(k, ""), 100) for k in ("currency", "period", "basis")
-        }
-        j["salary"].update({k: number(salary.get(k, 0)) for k in ("min", "max")})
+        j["salary"] = salary_record(a.get("salary", {}))
         expectation = a.get("expectation", {})
         j["expectation"] = {
             k: text(expectation.get(k, ""), 2000)
@@ -1306,6 +1348,24 @@ class Service:
         # Preserve the user's pending choice independently of listing updates.
         j["saved"] = existing.get("saved", False) is True if existing else False
         if existing:
+            previous_salary = existing.get('salary', {})
+            check_published_salary(previous_salary, j["salary"])
+            if 'salary' not in a or (discovered and not salaries.has_amount(j['salary'])):
+                j['salary'] = previous_salary
+            elif (discovered and salaries.has_amount(previous_salary) and 'estimate' not in previous_salary
+                  and all(previous_salary.get(k) == j['salary'].get(k) for k in ('min', 'max'))
+                  and all(not j['salary'].get(k) or j['salary'][k] == previous_salary.get(k)
+                          for k in ('currency', 'period', 'basis'))):
+                # An unchanged feed band often omits details established in the original advert.
+                j['salary'] = {**previous_salary, **{k: v for k, v in j['salary'].items() if v}}
+            elif (not discovered and isinstance(previous_salary, dict) and previous_salary.get('estimate')
+                  and salaries.has_amount(j['salary'])
+                  and 'estimate' not in j['salary'] and a.get('salary_source') != 'published'):
+                if any(previous_salary.get(key) != j['salary'].get(key) for key in ('currency', 'period', 'min', 'max')):
+                    raise ValueError('Specify the source of the updated pay using job-salary or the Salary source field.')
+                j['salary']['estimate'] = previous_salary['estimate']
+            if 'expectation' not in a:
+                j['expectation'] = existing.get('expectation', j['expectation'])
             if 'removals' in existing:
                 j['removals'] = existing['removals']
             if 'requirement_evidence' in existing:
@@ -1324,7 +1384,7 @@ class Service:
             if existing.get('prior_submitted_on') and j['prior_application'] == 'submitted':
                 j['prior_submitted_on'] = existing['prior_submitted_on']
             if discovered:
-                for field in ('requirements', 'eligibility', 'sponsorship', 'email', 'expectation', 'salary', 'reposted_at'):
+                for field in ('requirements', 'eligibility', 'sponsorship', 'email', 'expectation', 'reposted_at'):
                     if field in existing:
                         j[field] = existing[field]
                 for field in ('posted_at', 'closes', 'seniority', 'work_arrangement'):

@@ -40,6 +40,9 @@ it.each([
 });
 
 it.each<Salary>([
+  { min: 4200, max: 5100, currency: "CAD", period: "month", basis: "gross_base",
+    estimate: { sources: ["https://pay.example.test/local"], as_of: "2025-02-10",
+      reason: "Published local comparator for this level.", confidence: "medium" } },
   { min: 500, max: 1000, currency: "", period: "", basis: "gross_base" },
   {
     min: 500,

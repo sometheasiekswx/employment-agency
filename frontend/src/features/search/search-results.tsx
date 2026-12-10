@@ -7,7 +7,7 @@ import { useWorkspace } from "@/components/workspace-provider";
 import { companyListingLimit, employerKey, requirementEvidence } from "@/features/discover/discovery";
 import { downloadJson } from "@/lib/api";
 import { OpportunityListingLink } from "@/features/discover/opportunity-listing-link";
-import { advertisedSalary } from "@/lib/format";
+import { advertisedSalary, isSalaryEstimate } from "@/lib/format";
 import type { Fact, Job, RankedJob } from "@/lib/models";
 import { RunForm } from "./runs";
 import { JobDescription } from "./job-description";
@@ -60,7 +60,7 @@ function SearchMatchDetails({
           </ul>
         </>
       )}
-      <h4>Advertised pay</h4>
+      <h4>{isSalaryEstimate(job) ? "Estimated pay" : "Advertised pay"}</h4>
       <p>{advertisedSalary(job)}</p>
       {typeof expectation?.target === "string" && expectation.target && (
         <>
