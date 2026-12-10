@@ -95,7 +95,8 @@ class CompactRecovery(unittest.TestCase):
         backups = {f'recovery/{name}/pre-upgrade-workspace.zip' for name in ('first', 'third')}
         dependencies = {f'recovery/{name}/source/frontend/node_modules/package/index.js' for name in self.backups}
         self.assertEqual(before.keys() - after.keys(), backups | dependencies)
-        self.assertEqual(after.keys() - before.keys(), {path + end for path in backups for end in ('.zst', '.json')})
+        deltas = {path + end for path in backups for end in ('.zst', '.json')}
+        self.assertEqual(after.keys() - before.keys(), deltas | {'recovery/.compact-recovery.lock'})
         self.assertEqual({name: after[name] for name in before.keys() & after.keys()},
                          {name: before[name] for name in before.keys() & after.keys()})
         self.assertLess((self.root / 'first/pre-upgrade-workspace.zip.zst').stat().st_size, 10_000)
@@ -136,6 +137,57 @@ class CompactRecovery(unittest.TestCase):
         self.assert_rebuilds('second')
         self.assert_rebuilds('third')
 
+    def test_a_new_backup_never_replaces_the_delta_of_another(self):
+        self.compacted()
+        first = self.root / 'first/pre-upgrade-workspace.zip'
+        newer = self.backups['second'] + b'saved after returning to the first release'
+        first.write_bytes(newer)
+        (self.root / 'first/backup-sha256.txt').write_text(sha(newer))
+        for installed in ('second', 'first'):
+            with self.subTest(installed=installed):
+                self.install(installed)
+                before = self.contents()
+                result = self.compact('--apply')
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('holds a different backup', result.stdout + result.stderr)
+                self.assertEqual(self.contents(), before)
+        first.unlink()
+        self.assert_rebuilds('first')
+        self.assert_rebuilds('third')
+
+    def test_only_one_cleanup_runs_at_a_time(self):
+        self.root.joinpath('.compact-recovery.lock').touch()
+        holder = subprocess.Popen([sys.executable, '-c', '''if True:
+            import runpy, sys
+            from pathlib import Path
+            with runpy.run_path(sys.argv[1])['only_run'](Path(sys.argv[2])):
+                print('ready', flush=True)
+                sys.stdin.read()
+            ''', str(SCRIPT), str(self.root)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), b'ready')
+            self.assertIn('Another cleanup', self.compact('--apply').stderr)
+            self.assertTrue((self.root / 'first/pre-upgrade-workspace.zip').is_file())
+        finally:
+            holder.communicate()
+        self.compacted()
+
+    def test_linked_backups_and_exports_are_left_alone(self):
+        backup = self.root / 'first/pre-upgrade-workspace.zip'
+        outside = self.root.parent / 'outside.zip'
+        shutil.move(backup, outside)
+        export = self.export('linked.zip', b'')
+        export.unlink()
+        try:
+            for link in (backup, export):
+                link.symlink_to(outside)
+        except OSError:
+            self.skipTest('This account cannot create links')
+        os.utime(outside, (1, 1))
+        self.compacted()
+        self.assertTrue(backup.is_symlink() and export.is_symlink())
+        self.assertEqual(outside.read_bytes(), self.backups['first'])
+
     def test_older_exports_shrink_and_rebuild_at_their_recorded_path(self):
         body = self.backups['second'] + b'exported later'
         unrelated = random.Random(8).randbytes(50_000)
@@ -167,6 +219,7 @@ class CompactRecovery(unittest.TestCase):
         result = self.compact('--apply')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('2 could not be processed', result.stderr)
+        self.assertIn('same file as the installed backup', result.stdout)
         self.assertEqual(first.read_bytes(), self.backups['second'])
         self.assertTrue(own.is_file())
         self.assertEqual(own.with_name('own.zip.zst').read_bytes(), b'made by someone else')
@@ -195,17 +248,21 @@ case " $* " in *" -d "*) for target; do :; done; printf X >> "$target";; esac
         before = self.contents()
         result = self.compact('--apply', PATH='')
         self.assertIn('Install the zstd command', result.stderr)
-        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.contents(), before | {'recovery/.compact-recovery.lock': b''})
 
     def test_stops_without_a_verified_installed_release(self):
         (self.root / 'second/backup-sha256.txt').write_text('0' * 64)
         before = self.contents()
-        self.assertIn('no verified backup', self.compact('--apply').stderr)
-        self.assertEqual(self.contents(), before)
+        lock = {'recovery/.compact-recovery.lock': b''}
+        self.assertIn('backup-sha256.txt', self.compact('--apply').stderr)
+        self.assertEqual(self.contents(), before | lock)
         self.install('elsewhere')
         before = self.contents()
         self.assertIn('does not point to a release', self.compact('--apply').stderr)
         self.assertEqual(self.contents(), before)
+        for pin in ('{}', '[]', '{"python": null}'):
+            (self.workspace / 'workspace.lock.json').write_text(pin)
+            self.assertIn('does not record the installed interpreter', self.compact('--apply').stderr)
 
     def test_leftovers_of_an_interrupted_run_are_cleared(self):
         leftover = self.root / 'first/.compact-recovery-stopped'

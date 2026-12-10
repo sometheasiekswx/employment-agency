@@ -91,13 +91,13 @@ To use the accepted candidate, stop the old runtime and launch the workspace exp
 
 ### Reclaim space after upgrades
 
-If you keep one recovery folder per release, with a `release-env`, `wheel`, `source` and `pre-upgrade-workspace.zip` in each, earlier releases can take more space than the app and workspace together. Once the new release is accepted, and while no other release is being prepared, preview the cleanup. Then repeat it with `--apply`, which needs the [`zstd`](https://facebook.github.io/zstd/) command.
+If you keep one recovery folder per release, with a `release-env`, `wheel`, `source`, `pre-upgrade-workspace.zip` and its SHA-256 in `backup-sha256.txt`, earlier releases can take more space than the app and workspace together. Once the new release is accepted, and while no other release is being prepared, preview the cleanup. Then repeat it with `--apply`, which needs the [`zstd`](https://facebook.github.io/zstd/) command.
 
 ```sh
 python3 scripts/compact-recovery.py /path/to/recovery --workspace /path/to/private-workspace
 ```
 
-The script reads the installed release from `workspace.lock.json` and keeps that release's backup ZIP. Every other release's backup, and each workspace export more than an hour old, becomes a small delta against it. The original is removed only after the delta has rebuilt it with the same SHA-256. A backup that fails its recorded checksum is left alone.
+The script finds the installed release through the interpreter path recorded as `python` in `workspace.lock.json`, and keeps that release's backup ZIP. Every other release's backup ZIP, and each workspace export more than an hour old, becomes a small delta against it. The original is removed only after the delta has rebuilt it with the same SHA-256. A ZIP stays as it is if it fails its recorded checksum or if a delta would save less than 10%.
 
 In every release, the script also removes `source/frontend/node_modules` and the build caches, which `npm ci` and a build recreate. It keeps everything else, including source folders, interpreters and wheels. A `restored-workspace` folder is listed with its size but kept, because it may hold newer records. Delete it yourself if it was only a test.
 

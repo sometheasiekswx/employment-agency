@@ -8,6 +8,7 @@ Everything else stays, including source folders and test restores, because they
 can hold work that exists nowhere else.
 """
 import argparse
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ CACHES = ('source/frontend/node_modules', 'source/frontend/.next',
           'source/frontend/.next-public-preview', 'source/build')
 RECENT = 60 * 60
 TEMPORARY = '.compact-recovery-'
+FAILURES = (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError)
 
 
 def file_digest(path):
@@ -68,11 +70,24 @@ def sync(path):
         os.close(descriptor)
 
 
+@contextmanager
+def only_run(root):
+    """Two runs could each store a backup against the one that the other removes."""
+    with open(root / '.compact-recovery.lock', 'a+b') as handle:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise ValueError('Another cleanup of this recovery folder is running')
+        yield
+
+
 def rebuild(archive, target):
-    """Write the original bytes of a backup ZIP to target and verify them."""
-    if archive.is_file():
-        shutil.copyfile(archive, target)
-        return
+    """Write the original bytes of a compacted ZIP to target and verify them."""
     if not beside(archive, '.json').is_file():
         raise ValueError(f'{archive} is missing and has no delta beside it')
     record = json.loads(beside(archive, '.json').read_text())
@@ -100,13 +115,22 @@ def verified(release):
         return None
 
 
+def check_delta(archive, checksum):
+    """Refuse to replace a delta that holds anything but this exact ZIP."""
+    delta, record = beside(archive, '.zst'), beside(archive, '.json')
+    if record.is_file():
+        if json.loads(record.read_text())['sha256'] != checksum:
+            raise ValueError(f'{delta} holds a different backup. Keep the new ZIP in a folder of its own')
+    elif delta.exists():
+        raise ValueError(f'{delta} already exists and was not made by this script')
+
+
 def store_delta(archive, base, checksum, base_checksum):
     """Replace a ZIP with a delta, but only after the delta has recreated the ZIP."""
-    delta, record = beside(archive, '.zst'), beside(archive, '.json')
+    checksum = checksum or file_digest(archive)
     if archive.samefile(base):
         raise ValueError('it is the same file as the installed backup')
-    if delta.exists() and not record.exists():
-        raise ValueError(f'{delta.name} already exists and was not made by this script')
+    check_delta(archive, checksum)
     with staging(archive.parent) as temp:
         new_delta, new_record, check = (Path(temp) / name for name in ('delta.zst', 'delta.json', 'check.zip'))
         zstd('-9', '-T0', f'--patch-from={base}', archive, '-o', new_delta)
@@ -126,8 +150,8 @@ def store_delta(archive, base, checksum, base_checksum):
         }, indent=2) + '\n')
         for path in (new_delta, new_record):
             sync(path)
-        new_record.replace(record)
-        new_delta.replace(delta)
+        new_record.replace(beside(archive, '.json'))
+        new_delta.replace(beside(archive, '.zst'))
     sync(archive.parent)
     archive.unlink()
 
@@ -135,6 +159,8 @@ def store_delta(archive, base, checksum, base_checksum):
 def compact(root, workspace, apply):
     """Preview or apply the cleanup and return the paths that could not be processed."""
     pin = json.loads((workspace / 'workspace.lock.json').read_text())
+    if not isinstance(pin, dict) or not isinstance(pin.get('python'), str):
+        raise ValueError('workspace.lock.json does not record the installed interpreter as "python"')
     if apply:
         zstd_program()
     releases = sorted(path for path in root.iterdir()
@@ -146,19 +172,22 @@ def compact(root, workspace, apply):
     base, base_checksum = installed / BACKUP, verified(installed)
     if base_checksum is None:
         hint = f' Recreate it first with --rebuild "{base}".' if beside(base, '.zst').is_file() else ''
-        raise ValueError(f'The installed release {installed.name} has no verified backup.{hint} Nothing was changed.')
-    exports = workspace / '.runtime/exports'
+        raise ValueError(f'The installed release {installed.name} has no {BACKUP} that matches its '
+                         f'backup-sha256.txt.{hint} Nothing was changed.')
+    if beside(base, '.json').is_file():
+        check_delta(base, base_checksum)
+    exports = (workspace / '.runtime/exports').resolve()
     before = size(root) + size(exports)
     problems = []
 
     def attempt(path, change, *arguments):
         try:
             change(*arguments)
-        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        except FAILURES as exc:
             problems.append(path)
             print(f'  keep {path.name}: {exc}')
 
-    def store(archive, checksum):
+    def store(archive, checksum=None):
         print(f'  store {archive.name} as a delta: {size(archive) / 1e6:.0f} MB now')
         if apply:
             attempt(archive, store_delta, archive, base, checksum, base_checksum)
@@ -196,7 +225,7 @@ def compact(root, workspace, apply):
         if archive.is_symlink() or time.time() - archive.stat().st_mtime < RECENT:
             print(f'  keep {archive.name}: it may still be downloading')
         else:
-            store(archive, file_digest(archive))
+            store(archive)
     if apply:
         print(f'{before / 1e6:.0f} MB -> {(size(root) + size(exports)) / 1e6:.0f} MB')
     else:
@@ -224,13 +253,15 @@ def main():
                 rebuilt.replace(archive)
             print(archive)
         elif args.root and args.workspace:
-            problems = compact(args.root.expanduser().resolve(), args.workspace.expanduser().resolve(), args.apply)
+            root = args.root.expanduser().resolve()
+            with only_run(root) if args.apply else nullcontext():
+                problems = compact(root, args.workspace.expanduser().resolve(), args.apply)
             if problems:
                 sys.exit(f'{len(problems)} could not be processed and stayed as they were:\n'
                          + '\n'.join(map(str, problems)))
         else:
             parser.error('give a recovery folder and --workspace, or use --rebuild')
-    except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
+    except FAILURES as exc:
         sys.exit(f'Stopped: {exc}')
 
 
