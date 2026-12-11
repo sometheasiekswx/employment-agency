@@ -227,8 +227,10 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
     await page.goto(jobsUrl);
     await company.getByText("2 of 2 selected", { exact: true }).waitFor();
     await checkNarrowJobsToolbar();
-    for (const prompt of await captureRowsAndCopy("jobs"))
-      assert.match(prompt, /^Find five additional eligible hiring companies/);
+    for (const prompt of await captureRowsAndCopy("jobs")) {
+      assert.match(prompt, /^Find at most 5 varied jobs that fit, from five additional eligible hiring companies/);
+      assert.match(prompt, /at most 2 roles of one type/);
+    }
     assert.equal(await compact.count(), 2);
     assert.equal(await company.getByText("2 of 2 selected", { exact: true }).count(), 1);
     assert.ok(await role(third).isVisible() && await role(fourth).isVisible());
