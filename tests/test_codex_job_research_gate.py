@@ -120,6 +120,7 @@ class JobResearchGate(unittest.TestCase):
                             self.workspace, lookup=lookup)
         context = result["hookSpecificOutput"]["additionalContext"]
         self.assertIn("Fictional Corp", context)
+        self.assertIn("at most five jobs for the whole search", context)
         self.assertNotIn("Two more", context)
         failed = gate.check({"hook_event_name": "UserPromptSubmit"}, self.workspace, lookup=Mock(side_effect=OSError()))
         self.assertIn("systemMessage", failed)

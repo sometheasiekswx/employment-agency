@@ -295,6 +295,8 @@ def main():
             'workspace_id': workspace.workspace_id, 'profile_id': profile_id,
             'research_id': research['id'],
             'job_ids': [job['id'] for job in catalog['jobs']],
+            # A catalog import recommends no roles to a person.
+            'shortlist': [],
         })
         if not final['completion']['ready']:
             raise ValueError('Research completion did not pass')

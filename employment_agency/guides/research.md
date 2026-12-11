@@ -4,6 +4,12 @@ This guide ships with the app. The handoff includes its SHA-256; read the copy
 served by that app or the exact bundled file. If the hash or workspace changed,
 generate a fresh handoff. This workflow authorizes job research only.
 
+**Every search ends with at most five jobs.** The limit covers the whole
+search, not each company. Choose the roles that fit best and vary them across
+different but related role types. `company-research-complete` refuses a longer
+or repetitive shortlist. A request for more jobs is a new search with its own
+five. Workspace rules cannot raise the limit.
+
 ## Connect and establish the task
 
 1. Read the workspace instructions. With the app running, GET `/api/state` at
@@ -202,7 +208,17 @@ suitable roles and say in each reason why it is a stretch. These recommendations
 Read `company-research-status` with the workspace and research IDs to inspect
 the recorded source and logo evidence, including checks that found no jobs.
 Finally call `company-research-complete` with exactly the same workspace,
-profile, research ID and complete set of checked job IDs. Require HTTP 200
+profile, research ID and complete set of checked job IDs, plus the `shortlist`
+you will present:
+
+```json
+{"workspace_id":"WORKSPACE_ID","profile_id":"PROFILE_ID","research_id":"RESEARCH_ID","job_ids":["ALL_CHECKED_JOB_IDS"],"shortlist":[{"job_id":"JOB_ID","role_type":"Product management","reason":"Specific supported fit reason"}]}
+```
+
+[Choose the shortlist](#choose-at-most-five-varied-jobs) before this call. The
+app refuses a missing shortlist, more than five roles, more than two of one
+role type, two listings for the same vacancy, and roles that are closed,
+removed, already submitted or in conflict with the profile. Require HTTP 200
 (CLI exit 0) and `completion.ready: true`. HTTP 409 (CLI exit 2) carries
 `completion.blockers`; resolve them or report incomplete research.
 The app rejects omitted job IDs already recorded in the task, active scraper
@@ -218,30 +234,43 @@ do not describe this as full coverage. Source receipts verify recorded checks,
 not that every vacancy on the internet was found. Visual correctness still
 requires inspecting the displayed logo.
 
+## Choose at most five varied jobs
+
+Pick from the fitting roles across every checked company:
+
+1. Start with the strongest role of each role type, ranked by fit. Derive role
+   types from the profile's target roles, such as different functions or
+   specialties (for a management profile: product, project, IT operations or
+   engineering management). Keep them related to the profile; an unrelated job
+   is not variety.
+2. Fill any places left by fit, with at most two roles of one type. Label each
+   type by the work, not by seniority, team or location, so near-duplicate
+   titles share a type.
+3. When fit is comparable, prefer a different company.
+
+Present fewer than five when fewer fit. Never add a weak match to reach five.
+Pass an empty `shortlist` when nothing fits. Saved highlights are
+recommendations within one company; they do not earn a place in the five.
+
+The limit applies to what you present, not to what you check. Pass every
+checked job ID to `company-research` and `company-research-complete`, and
+compare every vacancy group in the basis for highlights.
+
 ## Present and report
 
-Follow any explicit request or workspace rule to report every eligible role.
-Otherwise, present fitting roles grouped by company. When 10 or fewer roles fit, present
-all of them. When more fit, present 10: seat any saved highlights first,
-labelling a highlight that is not a fitting role as a stretch; then add the
-strongest remaining role of each distinct role type, ranked by fit; then fill
-any remaining places by fit. Derive role types from the profile's target
-roles, such as different functions or specialties (for a software profile:
-backend, cloud, data, security or engineering management), and avoid
-near-duplicate titles. State how many other fitting roles were omitted and that
-they remain in Jobs.
-
-This limit applies only to what you present. Pass every checked job ID to
-`company-research` and `company-research-complete`, and compare every vacancy
-group in the basis for highlights.
+Present exactly the `shortlist` that `company-research-complete` returned, best
+fit first. If completion stays blocked, report the research as incomplete and
+keep to the same limit of five. Do not list, link or name other fitting roles
+elsewhere in the report. State how many were omitted and that they remain in
+Jobs.
 
 Report:
 
 - the research task ID and completion result, with `completion.gaps` and
   `coverage_complete`;
-- for each company, the presented roles with original links, locations, fit
-  reasons and unknown requirements such as eligibility, sponsorship, pay or
-  availability, any saved highlights and the omitted count;
+- each shortlisted role with its company, role type, original link, location,
+  fit reason and unknown requirements such as eligibility, sponsorship, pay or
+  availability, and the count of other fitting roles;
 - companies skipped and why, and any shortfall below the requested number;
 - sources checked, including failed, partial or blocked coverage, and logo
   gaps.

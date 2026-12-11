@@ -104,6 +104,9 @@ An account-owned collection of career facts, preferences, job evidence, document
 **Fit summary**:
 One or two sentences describing a role and its strongest supported match to confirmed career facts, including a material gap when relevant. It does not imply qualifications unsupported by evidence.
 
+**Search shortlist**:
+The jobs presented at the end of one search: at most five that fit the profile, across different but related role types. Other checked listings stay in Jobs.
+
 **Company highlights**:
 The two vacancies an agent recommends after comparing every suitable, distinct vacancy at a hiring employer against the selected search profile and confirmed career facts. Each highlight has a supported fit reason. Highlights retain the other roles for review and do not select applications or consume company allowance.
 

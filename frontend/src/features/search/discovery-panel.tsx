@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Action, Check, Form, TextArea, text } from "@/components/controls";
 import { ContextHelp } from "@/components/context-help";
 import { useWorkspace } from "@/components/workspace-provider";
-import { errorMessage } from "@/lib/format";
+import { advertisedSalary, errorMessage } from "@/lib/format";
 import type { RankedJob } from "@/lib/models";
 import styles from "./discovery-panel.module.css";
 
@@ -185,7 +185,8 @@ export function DiscoveryPanel() {
           </details>
           {result.jobs.length > 0 && (
             <div>
-              <h3>Matching jobs</h3>
+              <h3>Best matches</h3>
+              <p>Up to five varied roles that fit your profile. Other saved listings stay in Jobs.</p>
               <ul className={styles.rows}>
                 {result.jobs.map(({ job, match, new_to_workspace }) => (
                   <li key={job.id}>
@@ -193,6 +194,7 @@ export function DiscoveryPanel() {
                     {new_to_workspace && <strong>New to workspace</strong>}
                     <small>{[job.employer, job.location, job.posted_at && "Posted " + job.posted_at.split("T")[0]]
                       .filter(Boolean).join(" · ")}</small>
+                    <small>{advertisedSalary(job)}</small>
                     {match.unknowns.length > 0 && <small>{match.unknowns.join(" · ")}</small>}
                   </li>
                 ))}
@@ -200,7 +202,9 @@ export function DiscoveryPanel() {
             </div>
           )}
           {!running && !result.jobs.length && (
-            <p>{incomplete ? "No matching vacancies from the sources that could be checked." :
+            <p>{result.sources.some(source => source.imported_count > 0) ?
+              "No open matches for your profile in this search. Saved listings stay in Jobs." :
+              incomplete ? "No matching vacancies from the sources that could be checked." :
               "No matching vacancies were found in this search."}</p>
           )}
           {result.leads.length > 0 && (

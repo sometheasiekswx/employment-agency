@@ -367,13 +367,15 @@ def completion(state, profile, checked):
 
 
 def research(workspace, args, *, finalize):
-    from . import research_workflow
+    from . import research_workflow, shortlist
 
     fields = {'workspace_id', 'profile_id', 'job_ids'}
-    if ((finalize and set(args) != fields | {'research_id'})
-            or set(args) - (fields | {'research_id'})
-            or args.get('workspace_id', workspace.workspace_id) != workspace.workspace_id):
-        raise ValueError('Provide the current workspace, search profile, research_id and checked job IDs')
+    if (args.get('workspace_id', workspace.workspace_id) != workspace.workspace_id
+            or (finalize and set(args) != fields | {'research_id', 'shortlist'})
+            or (not finalize and set(args) - (fields | {'research_id'}))):
+        raise ValueError('Provide the current workspace, search profile, research_id and checked job IDs'
+                         + (f', with a shortlist of at most {shortlist.LIMIT} varied roles that fit'
+                            if finalize else ''))
     state = workspace.read()
     profile = companies.by_id(state['profiles'], args.get('profile_id'))
     if not profile:
@@ -381,6 +383,7 @@ def research(workspace, args, *, finalize):
     run = research_workflow.get_run(state, args['research_id'], profile['id']) if 'research_id' in args else None
     if finalize:
         checked = selected_jobs(state, args, limit=None)
+        presented = shortlist.review(state, profile, checked, args['shortlist'])
     else:
         # Earlier assessment callers can pass an empty list or repeat a checked role.
         ids = args.get('job_ids')
@@ -402,5 +405,5 @@ def research(workspace, args, *, finalize):
     if finalize:
         if not result['completion']['ready']:
             raise ResearchIncomplete(result)
-        return result
+        return {**result, 'shortlist': presented}
     return {**companies.research(state, profile, args['job_ids']), **result}

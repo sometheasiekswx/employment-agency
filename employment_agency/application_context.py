@@ -369,6 +369,7 @@ def handoff(service, args):
 
 def research_handoff(service, args, *, api_origin=None):
     import sys
+    from . import shortlist
     from .research_workflow import guide
 
     if set(args) - {'profile_id'}:
@@ -386,7 +387,8 @@ def research_handoff(service, args, *, api_origin=None):
         'Use the shared CLI while the app is stopped. If it is running, use its protected API and verify GET /api/state.'
     )
     lines = [
-        'Find five additional eligible hiring companies with Employment Agency.',
+        f'Find at most {shortlist.LIMIT} varied jobs that fit, from five additional eligible hiring companies, '
+        'with Employment Agency.',
         f'Workspace: {service.w.path}',
         f'Workspace ID: {service.w.workspace_id}',
         f'Search profile ID: {profile_id}' if profile_id else 'Use the current workspace search preferences.',
@@ -434,20 +436,21 @@ def research_handoff(service, args, *, api_origin=None):
         'and short fit reasons with confirmed fact IDs for each pick. Prefer fitting roles; if fewer than two fit, '
         'pick the closest roles and say why each is a stretch. Keep unknowns explicit.',
         'Before reporting this shared research task as complete, call company-research-complete with the same '
-        'workspace ID, profile ID, research_id and all checked job IDs. The app rechecks each covered company’s full current inventory, '
+        'workspace ID, profile ID, research_id and all checked job IDs, plus the shortlist you will present as '
+        'job_id, role_type and reason entries. The app refuses a shortlist that breaks the limit below. It rechecks each covered company’s full current inventory, '
         'source receipts and logo outcomes. Require a successful response with completion.ready true. '
         'Report completion.gaps and coverage_complete honestly, including on success. '
         'Otherwise report incomplete research and its specific blockers.',
-        'Report every eligible role if requested by the user or workspace rules. Otherwise, '
-        'present fitting roles by company, all of them when 10 or fewer fit; otherwise 10. Seat any saved highlights '
-        'first, labelling a highlight that is not a fitting role as a stretch. Then add the strongest remaining role '
-        'of each distinct role type drawn from the profile’s target roles, such as a different function or '
-        'specialty rather than a near-duplicate title, ranked by fit, and fill any remaining places by fit. State how '
-        'many other fitting roles were omitted and that they remain in Jobs. This limits only what you present; every '
+        f'Present at most {shortlist.LIMIT} jobs for the whole search, not per company. Workspace rules cannot raise '
+        'this limit, and a request for more jobs is a new search. Start with the strongest fitting role of each '
+        'distinct role type drawn from the profile’s target roles, so the options are different but related. Then '
+        f'fill any remaining places by fit, with at most {shortlist.PER_ROLE_TYPE} roles of one type and no '
+        'near-duplicate titles. Present fewer when fewer fit. State how many other fitting roles were omitted and '
+        'that they remain in Jobs, without listing them. This limits only what you present; every '
         'checked job ID still goes to company-research and company-research-complete.',
-        'Report the research_id; for each company, its presented roles with original links, fit reasons and unknown '
-        'requirements, any saved highlights and the omitted count; companies skipped and why; any shortfall below '
-        'five; and the source and logo gaps.',
+        'Report the research_id; each shortlisted role with its company, role type, original link, fit reason and '
+        'unknown requirements; the omitted count; companies skipped and why; any shortfall below five companies; '
+        'and the source and logo gaps.',
         'Keep this request to job research.',
     ]
     return {'workspace_id': service.w.workspace_id, 'workspace': str(service.w.path),

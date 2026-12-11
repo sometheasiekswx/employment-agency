@@ -79,7 +79,7 @@ class CompanyBestMatches(unittest.TestCase):
         args = {
             'workspace_id': self.w.workspace_id, 'profile_id': self.profile['id'],
             'research_id': self.research_id,
-            'job_ids': [job['id'] for job in roles], **changes,
+            'job_ids': [job['id'] for job in roles], **({'shortlist': []} if finalize else {}), **changes,
         }
         action = 'company-research-complete' if finalize else 'company-research'
         return self.s.action(action, args)
@@ -231,7 +231,7 @@ class CompanyBestMatches(unittest.TestCase):
         scope = {
             'workspace_id': self.w.workspace_id, 'profile_id': self.profile['id'],
             'research_id': self.research_id,
-            'job_ids': [self.first['id']],
+            'job_ids': [self.first['id']], 'shortlist': [],
         }
         self.w.close()
         result = subprocess.run(args, input=json.dumps(scope), text=True, capture_output=True, timeout=10)
@@ -363,7 +363,7 @@ class CompanyBestMatches(unittest.TestCase):
                 checked = json.dumps({
                     'workspace_id': self.w.workspace_id, 'profile_id': self.profile['id'],
                     'research_id': self.research_id,
-                    'job_ids': [self.first['id']],
+                    'job_ids': [self.first['id']], 'shortlist': [],
                 }).encode()
                 with self.assertRaises(HTTPError) as rejected:
                     urlopen(Request(url, data=payload, headers=headers), timeout=3)

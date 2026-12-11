@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Each job search presents at most five jobs that fit, across different but related role types. `company-research-complete` now requires the `shortlist` an agent will present. It refuses more than five roles, more than two of one role type, repeated vacancies and unavailable roles. Find new jobs applies the same limit and leaves out roles outside the profile's preferences. Every checked listing stays in Jobs. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
+
 ## 0.9.0 — 7 December 2026
 
 This release uses SQLite schema 7. For an existing private workspace, export a backup and verify a restored copy before upgrading. [Upgrade and recovery](docs/running-locally.md#existing-environments-and-upgrades)

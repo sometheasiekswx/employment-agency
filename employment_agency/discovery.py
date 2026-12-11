@@ -6,9 +6,10 @@ import threading
 from time import monotonic
 from urllib.parse import urlsplit
 
-from . import companies, company_logos, job_feeds, matching, public_pages, research_workflow
+from . import companies, company_logos, job_feeds, matching, public_pages, research_workflow, shortlist
 from .discovery_fetch import FETCH_FAILURES, Fetch, label_error
 from .store import now, uid
+from .workspaces import settings
 
 
 MAX_INPUTS = 16
@@ -143,6 +144,12 @@ class Discovery:
         if self.thread:
             self.thread.join()
         return self.status()
+
+    def search_profile(self, state):
+        for profile in state['profiles']:
+            if profile['id'] == self.result['profile_id']:
+                return profile
+        return {'workspace_salary_floor': settings(self.service.w.path)['salary_floor']}
 
     def finish(self, status, reason):
         self.result["status"] = status
@@ -308,7 +315,7 @@ class Discovery:
         profile = {}
         if leads or len(valid) > capacity:
             state = self.service.w.read()
-            profile = next((item for item in state["profiles"] if item["id"] == self.result["profile_id"]), {})
+            profile = self.search_profile(state)
         if leads:
             leads = [match["job"] for match in matching.ranked(leads, profile, state["facts"])]
         if len(valid) > capacity:
@@ -347,9 +354,7 @@ class Discovery:
         new_jobs.update(newly_recorded)
         if job_ids or (imported and full_board):
             state = self.service.w.read()
-            profile_id = self.result["profile_id"]
-            profile = next((item for item in state["profiles"] if item["id"] == profile_id), {})
-            self.result["jobs"] = rank_results(state, profile, imported, new_jobs)
+            self.result["jobs"] = rank_results(state, self.search_profile(state), imported, new_jobs)
             company_logos.decorate_jobs(self.service.w.path, state, [row["job"] for row in self.result["jobs"]])
             self.result["new_job_count"] = len(new_jobs)
             valid_urls = {job["url"] for job in valid}
@@ -480,6 +485,7 @@ def fetch_worker(work, completed, fetch):
 
 
 def rank_results(state, profile, imported, new_jobs):
+    """Shortlist the fitting roles. Every import stays in the workspace and its source's job_ids."""
     from .service import legacy_rejections, submitted_job_ids
 
     submitted = submitted_job_ids(state)
@@ -514,7 +520,8 @@ def rank_results(state, profile, imported, new_jobs):
             keys.add(("vacancy", vacancy))
         if job.get("vacancy_requisition"):
             keys.add(("requisition", job.get("source"), job["vacancy_requisition"]))
-        if not seen.intersection(keys) and not row["match"]["hard_conflicts"]:
+        if (not seen.intersection(keys) and not row["match"]["hard_conflicts"]
+                and not row["match"]["preferences"]):
             seen.update(keys)
             if "company_rounds" in state or links:
                 link = links.get(job["id"])
@@ -522,6 +529,4 @@ def rank_results(state, profile, imported, new_jobs):
                 verified = bool(employer and not companies.employer_evidence_conflict(job, employer))
                 row = {**row, "job": {**job, "hiring_employer_verified": verified}}
             ranked.append({**row, "new_to_workspace": job["id"] in new_jobs})
-        if len(ranked) == 40:
-            break
-    return ranked
+    return shortlist.varied(ranked)

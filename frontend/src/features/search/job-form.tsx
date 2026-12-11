@@ -27,7 +27,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
   const { run, state, profileId } = useWorkspace();
   const [saved, setSaved] = useState<Job>();
   const [priorApplication, setPriorApplication] = useState(job?.prior_application || "none");
-  const salary = typeof job?.salary === "object" ? job.salary : {};
+  const salary = job?.salary && typeof job.salary === "object" ? job.salary : {};
   const [estimated, setEstimated] = useState(Boolean(salary.estimate));
   return (
     <Form

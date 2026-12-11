@@ -59,7 +59,7 @@ const path = require("node:path");
     }
     const checked = await action("company-research", scope);
     assert.equal(checked.completion.ready, false);
-    const complete = () => request("company-research-complete", scope);
+    const complete = () => request("company-research-complete", { ...scope, shortlist: [] });
     async function expectBlocked(code) {
       const response = await complete();
       assert.equal(response.status(), 409);

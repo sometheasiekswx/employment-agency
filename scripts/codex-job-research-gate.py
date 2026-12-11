@@ -14,7 +14,10 @@ from threading import Timer
 ENDPOINT = "/api/company-avoid"
 DEFAULT_PORT = 8766
 MAX_RESPONSE_BYTES = 256 * 1024
-GUIDANCE = "Check each hiring employer with company-research-check before a targeted fetch."
+GUIDANCE = (
+    "Check each hiring employer with company-research-check before a targeted fetch. "
+    "Present at most five jobs for the whole search: the best fits across different but related role types."
+)
 UNAVAILABLE = (
     "Job research paused. GET /api/company-avoid must return the intended SQLite workspace "
     "before web search or browser use. Check the local Employment Agency app and retry."

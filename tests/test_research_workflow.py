@@ -10,7 +10,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from employment_agency import company_logo_assets, research_workflow, sources, store
+from employment_agency import company_logo_assets, research_workflow, shortlist, sources, store
 from employment_agency.company_best_matches import ResearchIncomplete
 from employment_agency.discovery_fetch import Fetch
 from employment_agency.server import server
@@ -59,7 +59,7 @@ class ResearchWorkflow(unittest.TestCase):
 
     def scope(self, **extra):
         return {'workspace_id': self.w.workspace_id, 'profile_id': self.profile['id'],
-                'job_ids': [self.first['id']], **extra}
+                'job_ids': [self.first['id']], 'shortlist': [], **extra}
 
     def test_old_completion_cannot_claim_unchecked_sources_and_logos_are_done(self):
         with self.assertRaises(ValueError):
@@ -430,12 +430,16 @@ class ResearchWorkflow(unittest.TestCase):
         from employment_agency import company_logo_pages, company_logos, discovery, discovery_fetch
 
         words = {1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five'}
+        most = f'at most {words[shortlist.LIMIT]}'
+        per_type = f'at most {words[shortlist.PER_ROLE_TYPE]}'
         guide = ' '.join(research_workflow.guide()['text'].split())
         docs = ' '.join((research_workflow.GUIDE_PATH.parents[2] / 'docs' / 'agents.md').read_text('utf-8').split())
         for text in (guide, docs):
             self.assertIn(f'{company_logo_pages.PAGE_LIMIT // 1024} KB', text)
             self.assertIn(f'{company_logo_assets.INPUT_LIMIT // 1024} KB', text)
             self.assertIn(f'at most {words[company_logos.SOURCE_LIMIT]} pages', text)
+            self.assertIn(f'{most} jobs', text)
+            self.assertIn(f'{per_type} roles of one type' if text is guide else f'{per_type} of one type', text)
         self.assertIn(f'up to {discovery.MAX_INPUTS} URLs', guide)
         self.assertIn(f'{discovery.RUN_SECONDS}-second budget', guide)
         self.assertIn(f'{discovery.MAX_RUN_IMPORT}-listing import cap', guide)
@@ -456,10 +460,10 @@ class ResearchWorkflow(unittest.TestCase):
                 guide = json.load(response)['result']
             self.assertEqual(store.digest(guide['text'].encode()), guide['sha256'])
             text = ' '.join(guide['text'].split())
-            for required in ('When 10 or fewer roles fit, present all of them',
-                             'present 10: seat any saved highlights first',
-                             'strongest remaining role of each distinct role type',
-                             'This limit applies only to what you present. Pass every checked job ID',
+            for required in ('Every search ends with at most five jobs.',
+                             'covers the whole search, not each company',
+                             'Start with the strongest role of each role type',
+                             'The limit applies to what you present, not to what you check. Pass every checked job ID',
                              'one `compared_job_ids` entry for every `vacancy_group_id` in the basis'):
                 self.assertIn(required, text)
             def post(operation, args, supplied_token=token):

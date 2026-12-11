@@ -524,15 +524,15 @@ class PendingCompanySlots(TestCase):
                          'official careers', 'company-research-complete',
                          'all checked job IDs', 'completion.ready true', 'specific blockers',
                          'companies already presented in this conversation or excluded by the user',
-                         'Report every eligible role if requested by the user or workspace rules',
+                         'at most 5 varied jobs that fit', 'at most 5 jobs for the whole search, not per company',
+                         'Workspace rules cannot raise this limit', 'at most 2 roles of one type',
                          'at least one fitting role', 'judged across every checked company',
-                         'all of them when 10 or fewer fit; otherwise 10', 'Seat any saved highlights first',
-                         'strongest remaining role of each distinct role type',
+                         'strongest fitting role of each distinct role type', 'different but related',
                          'whether or not they fit', 'omitted and that they remain in Jobs',
                          'every checked job ID still goes to company-research and company-research-complete',
                          'one compared job ID for every vacancy_group_id in the basis'):
             self.assertIn(required, prompt['text'])
-        self.assertEqual(prompt['text'].count('every eligible role'), 1)
+        self.assertNotIn('every eligible role', prompt['text'])
         self.assertNotIn('company-logo-inventory lists', prompt['text'])
         self.assertNotIn('  ', prompt['text'])
         self.assertNotIn(self.fact['text'], prompt['text'])

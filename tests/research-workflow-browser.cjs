@@ -60,7 +60,10 @@ const path = require("node:path");
     for (const job_id of job_ids) {
       await action("company-map", { job_id, confirmed: true });
     }
-    const scope = { workspace_id, profile_id, research_id: research.id, job_ids };
+    const shortlist = job_ids.slice(0, 1).map((job_id) => ({
+      job_id, role_type: "Platform engineering", reason: "Fictional experience supports this role.",
+    }));
+    const scope = { workspace_id, profile_id, research_id: research.id, job_ids, shortlist };
     const refused = await request("company-research-complete", scope);
     assert.equal(refused.status(), 409);
     const blockers = (await refused.json()).result.completion.blockers;
@@ -83,6 +86,7 @@ const path = require("node:path");
     }
     const finished = await action("company-research-complete", scope);
     assert.equal(finished.completion.ready, true);
+    assert.deepEqual(finished.shortlist.map((role) => role.job_id), job_ids.slice(0, 1));
     assert.equal(finished.completion.coverage_complete, false);
     assert.deepEqual(finished.completion.gaps.map((row) => [row.kind, row.name]), [["logo", "Fictional Beta"]]);
     const receipts = await action("company-research-status", { workspace_id, research_id: research.id });
