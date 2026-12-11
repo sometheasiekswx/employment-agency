@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Each job search presents at most five jobs that fit, across different but related role types. `company-research-complete` now requires the `shortlist` an agent will present. It refuses more than five roles, more than two of one role type, repeated vacancies and unavailable roles. Find new jobs applies the same limit and leaves out roles outside the profile's preferences. Every checked listing stays in Jobs. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
+- Salary can now record employer-published pay or a dated market estimate with sources. Jobs and search results mark estimates with `~`. Research completion checks pay for every checked listing. A workspace salary floor also applies to searches without a selected profile.
+- Exports of SQLite workspaces store each application document once instead of twice. On a workspace with about 1,000 application versions, the ZIP is 36% smaller and takes about a quarter less time to export. Workspaces that had reached the 1 GB export limit because of the repeated copies can be exported again. Restoring recreates every recovery copy and earlier ZIPs still restore; version 0.9.0 and earlier cannot restore the new ZIPs. [Backups](docs/running-locally.md#sqlite-workspaces-and-backups)
+- `scripts/compact-recovery.py` shrinks the backups kept after upgrades and the workspace's older exports, and removes installed dependencies and build caches. Every backup can be rebuilt byte for byte. [Reclaim space](docs/running-locally.md#reclaim-space-after-upgrades)
 
 ## 0.9.0 — 7 December 2026
 

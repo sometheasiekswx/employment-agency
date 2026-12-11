@@ -253,11 +253,11 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
       });
       assert.ok(targets, "compact role controls stay large and do not overlap");
       for (const row of await compact.all()) {
-        const [card, opener, listing] = await Promise.all([
-          row.boundingBox(),
-          row.getByRole("button", { name: /^Assess / }).boundingBox(),
-          row.getByRole("link", { name: /^View listing for / }).boundingBox(),
-        ]);
+        // The board repacks one frame after a resize. Read the row in one step
+        // so its parts are never measured in different frames.
+        const [card, opener, listing] = await row.evaluate((element) =>
+          [element, ...element.querySelectorAll(".discover-card-open, .discover-card-tools a")]
+            .map((part) => part.getBoundingClientRect().toJSON()));
         assert.ok(card && opener && listing);
         const rightInset = card.x + card.width - (listing.x + listing.width);
         assert.ok(listing.x >= opener.x + opener.width && rightInset >= 0 && rightInset <= 24,

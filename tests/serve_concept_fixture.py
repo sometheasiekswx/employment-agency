@@ -2,7 +2,6 @@
 import argparse
 import os
 from pathlib import Path
-import tempfile
 
 from employment_agency.demo import DemoWorkspace
 from employment_agency.public_preview import seed
@@ -10,6 +9,7 @@ from employment_agency.server import server
 from employment_agency.service import Service
 from employment_agency import web_assets
 from employment_agency.workspaces import configure
+from fixture_folder import fixture_folder
 
 
 
@@ -24,7 +24,7 @@ if __name__ == '__main__':
     args = parser.parse_args()
     if args.frontend_build:
         web_assets.ROOT = args.frontend_build.resolve()
-    with tempfile.TemporaryDirectory(prefix='ea-concept-a-preview-') as temp:
+    with fixture_folder(prefix='ea-concept-a-preview-') as temp:
         root = Path(temp)
         os.environ['EA_CONFIG_HOME'] = str(root / 'config')
         workspace = DemoWorkspace(root / 'workspace')

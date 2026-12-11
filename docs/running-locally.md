@@ -89,6 +89,24 @@ When a Git clone lacks recovery metadata, opening it can verify recorded documen
 
 To use the accepted candidate, stop the old runtime and launch the workspace explicitly with the candidate interpreter, using your usual configuration location. Record the package version, source revision and wheel SHA-256 in the workspace lock after checking the live workspace. Local builds can differ even when their base release version is the same. Keep the previous interpreter, wheel and verified pre-upgrade backup for recovery.
 
+### Reclaim space after upgrades
+
+If you keep one recovery folder per release, with a `release-env`, `wheel`, `source`, `pre-upgrade-workspace.zip` and its SHA-256 in `backup-sha256.txt`, earlier releases can take more space than the app and workspace together. Once the new release is accepted, and while no other release is being prepared, preview the cleanup. Then repeat it with `--apply`, which needs the [`zstd`](https://facebook.github.io/zstd/) command.
+
+```sh
+python3 scripts/compact-recovery.py /path/to/recovery --workspace /path/to/private-workspace
+```
+
+The script finds the installed release through the interpreter path recorded as `python` in `workspace.lock.json`, and keeps that release's backup ZIP. Every other release's backup ZIP, and each workspace export more than an hour old, becomes a small delta against it. The original is removed only after the delta has rebuilt it with the same SHA-256. A ZIP stays as it is if it fails its recorded checksum or if a delta would save less than 10%.
+
+In every release, the script also removes `source/frontend/node_modules` and the build caches, which `npm ci` and a build recreate. It keeps everything else, including source folders, interpreters and wheels. A `restored-workspace` folder is listed with its size but kept, because it may hold newer records. Delete it yourself if it was only a test.
+
+To use an earlier backup, recreate the original ZIP first. The `.json` file beside each delta records its checksum and base. Deltas, including those of workspace exports, depend on the backups in the recovery folder. Keep every release's backup files, and keep the recovery folder and workspace where they are.
+
+```sh
+python3 scripts/compact-recovery.py --rebuild /path/to/recovery/earlier-release/pre-upgrade-workspace.zip
+```
+
 ## SQLite workspaces and backups
 
 New local workspaces use SQLite. With the app closed, convert a legacy JSON workspace into a separate folder using the tested installed build. Run these examples outside the software checkout. The source folder stays available for recovery.
@@ -105,7 +123,7 @@ Each save updates the corresponding readable records under `state/` and publishe
 
 In **Settings → Company cooldown**, choose 1 to 24 calendar months. The default is three months from the second confirmed application to a distinct vacancy at the same employer. Changing the duration recalculates company rounds from the recorded submission dates.
 
-The live SQLite database uses schema 7. Schema 5 added the indexed cooldown deadline. Schema 6 added the local agent queue, and schema 7 rebuilds the two queue indexes from existing bookmarks and agent marks. Portable SQLite ZIPs and Git snapshots use schema 3. For rollback, use the earlier build to restore its verified pre-upgrade backup into a separate folder. Restored agent records retain history. Reconcile any uncertain external outcome before granting fresh submission authority. [Connected application runtime and channel support](apply-for-me.md)
+The live SQLite database uses schema 7. Schema 5 added the indexed cooldown deadline. Schema 6 added the local agent queue, and schema 7 rebuilds the two queue indexes from existing bookmarks and agent marks. Git snapshots use schema 3. Portable SQLite ZIPs use schema 4, which stores each document once and lists its recovery copy instead of repeating it; `restore` recreates every copy and still accepts schema 3 ZIPs. Version 0.9.0 and earlier cannot restore a schema 4 ZIP, but they can open the same workspace folder because the live database has not changed. For rollback, use the earlier build to restore its verified pre-upgrade backup into a separate folder. Restored agent records retain history. Reconcile any uncertain external outcome before granting fresh submission authority. [Connected application runtime and channel support](apply-for-me.md)
 
 After using the new workspace, export its current state before recovering to a previous copy. Reconcile later decisions and any uncertain attempts with the original evidence. Record the tested installed build in the workspace lock only after verifying the intended upgrade.
 
@@ -123,7 +141,7 @@ If String confirms exhaustion, Firecrawl can check up to two public pages across
 
 ## Back up without upgrading
 
-In Settings, **Export private workspace** downloads a portable ZIP. To use the CLI, stop the app first and run these commands from your software folder:
+In Settings, **Export private workspace** downloads a portable ZIP. The workspace also keeps a copy under `.runtime/exports/`; [reclaim space](#reclaim-space-after-upgrades) shows how to shrink older ones. To use the CLI, stop the app first and run these commands from your software folder:
 
 ```sh
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" export "$HOME/Documents/career-backup.zip"
