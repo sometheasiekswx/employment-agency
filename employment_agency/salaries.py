@@ -3,14 +3,19 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from math import isfinite
+from sys import float_info
 from urllib.parse import urlsplit
 
-PERIODS = frozenset(('hour', 'day', 'week', 'month', 'year'))
+PERIODS = ('hour', 'day', 'week', 'month', 'year')
+
+
+def positive_amount(value):
+    return type(value) in (int, float) and 0 < value <= float_info.max
 
 
 def has_amount(salary):
     return isinstance(salary, dict) and any(
-        isinstance(value, (float, int)) and not isinstance(value, bool) and isfinite(value) and value > 0
+        positive_amount(value)
         for value in (salary.get('min'), salary.get('max'))
     )
 
@@ -19,8 +24,7 @@ def validate_floor(value):
     if value is None:
         return
     if (not isinstance(value, dict) or set(value) != {'minimum', 'currency', 'period'}
-            or type(value.get('minimum')) not in (int, float)
-            or not isfinite(value['minimum']) or value['minimum'] <= 0
+            or not positive_amount(value.get('minimum'))
             or not currency_code(value.get('currency')) or value.get('period') not in PERIODS):
         raise ValueError('Give a positive workspace salary floor, three-letter currency and pay period.')
 
@@ -49,7 +53,7 @@ def valid_date(value):
 
 def conversion_problem(value):
     if (not isinstance(value, dict) or not currency_code(value.get('currency'))
-            or type(value.get('rate')) not in (int, float) or not isfinite(value['rate']) or value['rate'] <= 0
+            or not positive_amount(value.get('rate'))
             or not valid_date(value.get('as_of')) or not evidence_url(value.get('source'))):
         return 'Give the comparison currency, positive exchange rate, date and exchange-rate source URL.'
     return ''
@@ -60,8 +64,7 @@ def estimate_problem(salary):
     if not isinstance(evidence, dict):
         return 'Supply the evidence for the salary estimate.'
     low, high = salary.get('min'), salary.get('max')
-    if not all(isinstance(n, (int, float)) and not isinstance(n, bool) and isfinite(n) and n > 0
-               for n in (low, high)) or high < low:
+    if not positive_amount(low) or not positive_amount(high) or high < low:
         return 'Give the estimated lower and upper amounts. Use the same amount for a point estimate.'
     currency = salary.get('currency')
     if not currency_code(currency):
@@ -128,7 +131,8 @@ def minimum_conflict(salary, profile):
     minimum = profile.get('minimum', 0)
     if not minimum:
         return ''
-    if not has_amount(salary) or salary.get('basis') != 'gross_base' or salary.get('period') not in PERIODS:
+    if (not has_amount(salary) or salary.get('basis') != 'gross_base'
+            or salary.get('period') not in PERIODS or not currency_code(salary.get('currency'))):
         return 'Salary cannot be compared to private minimum'
     rate = 1
     if salary.get('currency') != profile.get('currency'):

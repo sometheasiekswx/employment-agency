@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 11 December 2026
 
 - Each job search presents at most five jobs that fit, across different but related role types. `company-research-complete` now requires the `shortlist` an agent will present. It refuses more than five roles, more than two of one role type, repeated vacancies and unavailable roles. Find new jobs applies the same limit and leaves out roles outside the profile's preferences. Every checked listing stays in Jobs. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
 - Salary can now record employer-published pay or a dated market estimate with sources. Jobs and search results mark estimates with `~`. Research completion checks pay for every checked listing. A workspace salary floor also applies to searches without a selected profile.

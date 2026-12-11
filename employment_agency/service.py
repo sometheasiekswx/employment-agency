@@ -51,6 +51,8 @@ def salary_record(salary):
     if record["min"] and record["max"] and record["min"] > record["max"]:
         raise ValueError("Salary minimum exceeds maximum")
     if 'conversion' in salary:
+        if not salaries.currency_code(record['currency']):
+            raise ValueError('Give the original salary currency before adding an exchange rate.')
         conversion = salary['conversion']
         if problem := salaries.conversion_problem(conversion):
             raise ValueError(problem)

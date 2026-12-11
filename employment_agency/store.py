@@ -256,7 +256,7 @@ class Workspace:
         key = digest(encode([str(self.path), self.workspace_id]))
         return self.config_path / 'permissions' / (key + '.json')
 
-    def read(self):
+    def read(self, *, inherit_salary_floor=True):
         from .workspaces import settings
 
         with self.lock:
@@ -269,7 +269,7 @@ class Workspace:
                     state['consents'] = json.loads(self.permissions_path().read_text())
                 except FileNotFoundError:
                     state['consents'] = {}
-            floor = settings(self.path)['salary_floor']
+            floor = settings(self.path)['salary_floor'] if inherit_salary_floor else None
             for profile in state.get('profiles', []):
                 if floor:
                     profile['workspace_salary_floor'] = floor
@@ -318,7 +318,7 @@ class Workspace:
             raise ValueError("Export destination exists")
         with self.lock:
             files = {path.relative_to(self.path).as_posix(): path for path in self.backup_files()}
-            state = self.read()
+            state = self.read(inherit_salary_floor=False)
             state["consents"] = {}
             # Write application documents before their recovery copies. A copy
             # whose exact bytes are already in the archive is listed, not repeated.

@@ -1,5 +1,7 @@
 """Research salary provenance, ingestion and profile-wide minimums."""
+import json
 from unittest import TestCase
+from zipfile import ZipFile
 
 from employment_agency import application_context, matching, salaries, sources
 from employment_agency.service import salary_record
@@ -39,6 +41,9 @@ class SalaryResearch(TestCase):
             converted = band | {'currency': 'EUR', 'conversion': {'currency': 'CAD', 'rate': 1.5,
                                  'source':'https://rates.example.test/history', 'as_of':'2025-03-01'}}
             self.assertFalse(salaries.minimum_conflict(converted, limit))
+            self.assertTrue(salaries.minimum_conflict(converted | {'currency': ''}, limit))
+            with self.assertRaises(ValueError):
+                salary_record(converted | {'currency': ''})
             self.assertTrue(salaries.minimum_conflict(converted | {'min': 1000}, limit))
             self.assertTrue(salaries.minimum_conflict(band | {'basis': 'net'}, limit))
 
@@ -72,6 +77,9 @@ class SalaryWorkspace(TestCase):
         row = self.s.action('job-salary', {'job_id': job['id'], 'salary': actual})
         self.assertFalse(matching.constraints(job | row, self.w.read()['profiles'][0])[0])
         self.assertNotIn('workspace_salary_floor', (self.w.path/'state.json').read_text())
+        with ZipFile(self.w.export(self.w.path.parent/'salary-backup.zip')) as backup:
+            self.assertFalse(any('workspace_salary_floor' in p for p in json.loads(backup.read('state.json'))['profiles']))
+            self.assertEqual(json.loads(backup.read('workspace.json'))['salary_floor'], floor)
         with self.assertRaises(ValueError):
             self.s.action('workspace-settings', {'salary_floor': floor | {'minimum': -1}})
         self.w.close()
