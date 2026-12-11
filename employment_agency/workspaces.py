@@ -65,7 +65,7 @@ def inside(root, relative):
 
 DEFAULTS = {'schema': 1, 'label': 'My career workspace', 'master': 'master/main.tex',
             'demo': False, 'master_template': False, 'timezone': 'UTC', 'preferred_locations': [],
-            'location_aliases': {}, 'supplementary_skills': [], 'setup_complete': False,
+            'location_aliases': {}, 'supplementary_skills': [], 'setup_complete': False, 'salary_floor': None,
             'resume_pages': 2, 'cover_letter_pages': 1, 'backup_paths': [],
             'require_tailored_cover_letter': False, 'combine_application_pdfs': False}
 
@@ -111,6 +111,8 @@ def configure(root, changes):
     for key in ('resume_pages', 'cover_letter_pages'):
         if type(result[key]) is not int or not 1 <= result[key] <= 10:
             raise ValueError('Page limit must be 1–10')
+    from .salaries import validate_floor
+    validate_floor(result['salary_floor'])
     inside(root, result['master'])
     validate_backup_paths(root, result['backup_paths'])
     time_zone(result['timezone'])

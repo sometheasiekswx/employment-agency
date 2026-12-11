@@ -93,6 +93,40 @@ class ResearchWorkflow(unittest.TestCase):
         self.record(another)
         self.assertTrue(self.complete(another)['ready'])
 
+    def test_salary_research_covers_excluded_jobs_and_preserves_the_source_receipt(self):
+        self.s.action('job', {**self.first, 'salary': {}, 'availability': 'closed'})
+        run = self.start()
+        self.record(run)
+        self.logo(run)
+        with self.assertRaises(ResearchIncomplete) as refused:
+            self.complete(run)
+        self.assertIn('salary_research_required', [item['code'] for item in refused.exception.result['completion']['blockers']])
+        reviewed = {'min': 3300, 'max': 4000, 'currency': 'CAD', 'period': 'month', 'basis': 'gross_base',
+                    'estimate': {'as_of': '2025-07-10', 'sources': ['https://pay.example.test/bands'],
+                                 'confidence': 'medium', 'reason': 'Local role with the same level and responsibilities.'}}
+        before = self.w.read()['jobs'][0]
+        updated = self.s.action('job-salary', {'job_id': self.first['id'], 'expected_salary': before['salary'],
+                                               'salary': reviewed})
+        self.assertEqual(updated['salary'], reviewed)
+        after = self.w.read()['jobs'][0]
+        self.assertEqual(after, dict(before, salary=reviewed))
+        self.assertTrue(self.complete(run)['ready'])
+        with self.assertRaisesRegex(ValueError, 'changed since review'):
+            self.s.action('job-salary', {'job_id': self.first['id'], 'expected_salary': before['salary'],
+                                         'salary': reviewed})
+        self.s.action('job-salary', {'job_id': self.first['id'], 'salary': {**reviewed, 'min': 3450,
+                                                                            'estimate': reviewed['estimate']}})
+        self.assertTrue(self.complete(run)['ready'])
+        actual = {k: v for k,v in reviewed.items() if k != 'estimate'}
+        self.s.action('job-salary', {'job_id': self.first['id'], 'salary': actual})
+        with self.assertRaises(ResearchIncomplete) as refused:
+            self.complete(run)
+        self.assertIn('source_check_missing', [item['code'] for item in refused.exception.result['completion']['blockers']])
+        self.record(run)
+        self.assertTrue(self.complete(run)['ready'])
+        with self.assertRaisesRegex(ValueError, 'Employer-published pay'):
+            self.s.action('job-salary', {'job_id': self.first['id'], 'salary': reviewed})
+
     def test_missing_logo_needs_an_actual_attempt_and_remains_a_visible_gap(self):
         run_id = self.start()
         self.record(run_id)

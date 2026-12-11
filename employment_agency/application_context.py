@@ -292,7 +292,7 @@ def role_context(service, state, job, application_id=None, profile_id=None, *, q
         'job': job, 'application': application, 'documents': documents,
         'employer': public_employer(employer),
         'employer_link': link, 'allowance': allowance, 'equivalent_listings': other_listings,
-        'profile': {key: value for key, value in profile.items() if key != 'minimum'} if profile else None,
+        'profile': {key: value for key, value in profile.items() if key not in ('minimum', 'workspace_salary_floor')} if profile else None,
         'assessment': assessment, 'listing_sha256': scope['listing_sha256'],
         'facts': [fact for fact in matching.available(state['facts']) if fact['id'] in relevant],
         'identity': {key: state['identity'][key] for key in ('name', 'email', 'phone', 'location', 'languages')
@@ -396,6 +396,9 @@ def research_handoff(service, args, *, api_origin=None):
         f'CLI interpreter: {sys.executable}. Use -m employment_agency --workspace WORKSPACE_PATH action OPERATION.',
         'Read the workspace instructions and this exact workflow guide. If either the workspace or guide is inaccessible '
         'or does not match, report the blocker before research. Never guess the connection or silently use another build.',
+        'Research pay for every checked job. Save employer-published pay or a dated, sourced salary.estimate in the '
+        'Salary field with job-salary. Display estimates with ~. Apply the configured minimum to the comparable '
+        'fixed base lower bound. Missing salary research blocks completion, including on jobs you exclude.',
         'Judge fit yourself: a role fits when it matches the profile’s target roles and confirmed career facts and '
         'meets its location and work-arrangement preferences, including remote work where the profile accepts it. '
         'The app’s suitability check applies only the profile’s hard limits, so a role it returns is not necessarily '

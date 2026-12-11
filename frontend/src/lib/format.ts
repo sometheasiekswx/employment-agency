@@ -127,6 +127,10 @@ export function known(value: unknown) {
 const compactNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 1, notation: "compact" });
 const standardNumber = new Intl.NumberFormat("en", { maximumFractionDigits: 2 });
 
+export function isSalaryEstimate(job: Pick<Job, "salary">) {
+  return typeof job.salary === "object" && Boolean(job.salary?.estimate);
+}
+
 export function advertisedSalary(
   job: Pick<Job, "salary">,
   {
@@ -151,18 +155,24 @@ export function advertisedSalary(
   const numbers = compact ? compactNumber : standardNumber;
   const amount = (value: number) =>
     compact ? numbers.format(value).toLowerCase() : numbers.format(value);
-  const range =
-    minimum != null && maximum != null
-      ? `${amount(minimum)}–${amount(maximum)}`
-      : minimum != null
-        ? `From ${amount(minimum)}`
-        : `Up to ${amount(maximum!)}`;
-  return [
+  function range(format: (value: number) => string) {
+    if (minimum == null) return `Up to ${format(maximum!)}`;
+    if (maximum == null) return `From ${format(minimum)}`;
+    if (minimum === maximum) return format(minimum);
+    return `${format(minimum)}–${format(maximum)}`;
+  }
+  const formatted = [
     salary.currency,
-    range,
+    range(amount),
     salary.period ? `/ ${salary.period}` : "",
     !compact && salary.basis === "gross_base" ? "gross base" : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const display = salary.estimate ? `~${formatted}` : formatted;
+  if (compact || !salary.conversion) return display;
+  const { currency, rate, as_of } = salary.conversion;
+  const converted = (value: number) => standardNumber.format(value * rate);
+  const period = salary.period ? ` / ${salary.period}` : "";
+  return `${display} (≈ ${currency} ${range(converted)}${period}, ${as_of})`;
 }

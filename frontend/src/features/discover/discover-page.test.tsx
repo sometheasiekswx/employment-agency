@@ -669,8 +669,10 @@ it("keeps unknown salary in the inspector without repeating it on cards", async 
   ).toBeInTheDocument();
 });
 
-it("keeps advertised pay on cards and its complete basis in the inspector", async () => {
+it.each([false, true])("shows pay provenance on cards and in the inspector (estimated %s)", async (estimated) => {
+  const prefix = estimated ? "~" : "";
   fixture.state.jobs[0].salary = {
+    ...(estimated ? { estimate: { sources: ["https://example.test/pay"], as_of: "2025-02-10", reason: "Comparable local role.", confidence: "medium" as const } } : {}),
     min: 90000,
     max: 120000,
     currency: "CAD",
@@ -682,12 +684,12 @@ it("keeps advertised pay on cards and its complete basis in the inspector", asyn
     name: "Assess Cloud Engineer at Example Cloud",
   });
   expect(
-    within(open.closest("article")!).getByText("CAD 90k–120k / year"),
+    within(open.closest("article")!).getByText(prefix + "CAD 90k–120k / year"),
   ).toBeInTheDocument();
   fireEvent.click(open);
   expect(
     within(screen.getByRole("dialog")).getByText(
-      "CAD 90,000–120,000 / year gross base",
+      prefix + "CAD 90,000–120,000 / year gross base",
     ),
   ).toBeInTheDocument();
 });

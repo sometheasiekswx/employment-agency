@@ -18,7 +18,7 @@ from . import packages
 MAX_SNAPSHOT = 3 * 1024 * 1024
 MAX_EXPANDED = 30 * 1024 * 1024
 ACTIONS = {'identity', 'import', 'fact', 'confirm', 'retire', 'restore-fact', 'requirement-evidence',
-           'correct-submission', 'profile', 'job', 'save-job',
+           'correct-submission', 'profile', 'job', 'job-salary', 'save-job',
            'remove-job', 'restore-job', 'job-removal-reason', 'url', 'source',
            'discover', 'rank', 'local-package', 'review', 'master-propose', 'master-accept', 'document-editor', 'preview-document', 'save-document'}
 

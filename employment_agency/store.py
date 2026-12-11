@@ -249,6 +249,8 @@ class Workspace:
         return self.config_path / 'permissions' / (key + '.json')
 
     def read(self):
+        from .workspaces import settings
+
         with self.lock:
             state = (self.database.read() if self.database else
                      json.loads((self.path / "state.json").read_text(encoding="utf-8")))
@@ -259,6 +261,12 @@ class Workspace:
                     state['consents'] = json.loads(self.permissions_path().read_text())
                 except FileNotFoundError:
                     state['consents'] = {}
+            floor = settings(self.path)['salary_floor']
+            for profile in state.get('profiles', []):
+                if floor:
+                    profile['workspace_salary_floor'] = floor
+                else:
+                    profile.pop('workspace_salary_floor', None)
             return state
 
     @contextmanager
@@ -274,6 +282,9 @@ class Workspace:
                     zone = time_zone(settings(self.path)['timezone'])
                     previous_rounds = companies.round_evidence(state, zone)
                 yield state
+                # The workspace setting owns this private constraint. Profiles only inherit it for assessment.
+                for profile in state.get('profiles', []):
+                    profile.pop('workspace_salary_floor', None)
                 permissions = encode(state.get('consents', {}))
                 if state.get('schema') == 2:
                     if state.get('workspace_id') != self.workspace_id:

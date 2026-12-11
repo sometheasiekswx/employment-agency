@@ -1,6 +1,7 @@
 """Transparent lexical evidence, not an ATS score or eligibility determination."""
 
 import re
+from .salaries import minimum_conflict
 from datetime import date, datetime, timezone
 
 
@@ -113,18 +114,10 @@ def constraints(job, profile, hay=None):
         unknown.append("Work rights / sponsorship need confirmation")
     if profile.get("needs_sponsorship") and job.get("sponsorship") == "no":
         hard.append("Sponsorship required but explicitly unavailable")
-    minimum = profile.get("minimum", 0)
-    salary = job.get("salary", {})
-    if minimum:
-        if (
-            salary.get("currency") != profile.get("currency")
-            or salary.get("period") != profile.get("period")
-            or salary.get("basis") != "gross_base"
-            or not salary.get("max")
-        ):
-            unknown.append("Salary cannot be compared to private minimum")
-        elif float(salary["max"]) < minimum:
-            hard.append("Advertised maximum below private minimum")
+    for limit in (profile, profile.get("workspace_salary_floor") or {}):
+        conflict = minimum_conflict(job.get("salary"), limit)
+        if conflict and conflict not in hard:
+            hard.append(conflict)
     if job.get("availability") == "closed":
         hard.append("Vacancy closed")
     if job.get("closes"):
@@ -286,6 +279,15 @@ def salary_expectation(job, assessment):
     if job.get("expectation", {}).get("target"):
         return job["expectation"]
     salary = job.get("salary", {})
+    if not isinstance(salary, dict):
+        salary = {}
+    if estimate := salary.get("estimate"):
+        return {
+            "target": "Confirm the researched salary range with the employer",
+            "basis": estimate.get("reason", ""),
+            "source": " ".join(estimate.get("sources", [])),
+            "confidence": estimate.get("confidence", "low"),
+        }
     maximum = salary.get("max", 0)
     if (
         maximum

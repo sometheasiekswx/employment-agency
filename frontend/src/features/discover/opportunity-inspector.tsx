@@ -796,6 +796,16 @@ export function OpportunityInspector({
               </span>
             </p>
             <p className="discover-inspector-salary">{advertisedSalary(job)}</p>
+            {typeof job.salary === "object" && job.salary.estimate && (
+              <details>
+                <summary>Salary estimate sources</summary>
+                <p>{job.salary.estimate.as_of} · {job.salary.estimate.confidence} confidence</p>
+                <p>{job.salary.estimate.reason}</p>
+                <ul>{job.salary.estimate.sources.map((source) => (
+                  <li key={source}><a href={source}>{source}</a></li>
+                ))}</ul>
+              </details>
+            )}
             {recommendation && (
               <section className="discover-evidence-section discover-match-reason">
                 <h3>Why this role is a best match</h3>

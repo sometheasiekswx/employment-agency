@@ -6,6 +6,7 @@ import json
 
 from . import __version__, companies, company_logos, job_feeds, public_pages, sources
 from .application_context import https_address, listing_sha256, selected_jobs
+from .salaries import has_amount, research_problem
 from .store import digest, encode, now, uid
 
 GUIDE_PATH = Path(__file__).with_name('guides') / 'research.md'
@@ -33,6 +34,12 @@ def source_fingerprint(job):
     # SQLite snapshots sort nested dictionaries. Normalize before binding a
     # freshly imported job so storage round-trips do not invalidate its receipt.
     normalized = json.loads(json.dumps(job, sort_keys=True))
+    normalized.pop('expectation', None)
+    salary = normalized.get('salary')
+    if not has_amount(salary) or 'estimate' in salary:
+        normalized.pop('salary', None)
+    else:
+        salary.pop('conversion', None)
     return digest(encode([listing_sha256(normalized), normalized.get('careers_url'),
                           normalized.get('posted_at'), normalized.get('reposted_at')]))
 
@@ -198,6 +205,9 @@ def completion(workspace, state, run, checked, employer_ids):
             latest[key] = receipt
     reference = datetime.fromisoformat(now())
     for job in checked:
+        if problem := research_problem(job.get('salary')):
+            blockers.append({'code': 'salary_research_required', 'job_id': job['id'],
+                             'name': job['employer'], 'title': job['title'], 'message': problem})
         signature = source_fingerprint(job)
         closed = job.get('availability') == 'closed'
         if not any(covers_listing(row, job['id'], signature, closed, reference)

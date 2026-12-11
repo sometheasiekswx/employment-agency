@@ -64,7 +64,15 @@ const path = require("node:path");
     const refused = await request("company-research-complete", scope);
     assert.equal(refused.status(), 409);
     const blockers = (await refused.json()).result.completion.blockers;
-    assert.deepEqual(blockers.map((row) => row.code), ["logo_check_missing", "logo_check_missing"]);
+    assert.deepEqual(blockers.filter((row) => row.code === "salary_research_required").map((row) => row.job_id).sort(), [...job_ids].sort());
+    assert.equal(blockers.filter((row) => row.code === "logo_check_missing").length, 2);
+    for (const job_id of job_ids) {
+      await action("job-salary", { job_id, salary: {
+        min: 4200, max: 5200, currency: "CAD", period: "month", basis: "gross_base",
+        estimate: { as_of: "2025-02-10", sources: ["https://fixture.example.test/local-pay"],
+          confidence: "medium", reason: "Same city, level and engineering responsibilities." },
+      }});
+    }
     const inventory = (await (await page.request.get(base + "/api/company-logo-inventory")).json()).result;
     for (const company of inventory.companies) {
       const host = company.name === "Fictional Alpha" ? "alpha" : "beta";

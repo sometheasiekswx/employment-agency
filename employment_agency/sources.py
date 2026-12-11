@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urljoin, urlsplit
 
 import truststore
 
+from .salaries import published_range, schema_base_salary
 from .imports import plain
 from .store import digest, now
 
@@ -200,6 +201,13 @@ def walk(v):
             yield from walk(v["@graph"])
 
 
+def lever_salary(posting):
+    band = posting.get('salaryRange')
+    if not isinstance(band, dict):
+        return {}
+    return published_range(band.get('min'), band.get('max'), band.get('currency'), band.get('interval'))
+
+
 def normalized(title, employer, location, description, url, source, **extra):
     return {
         "id": digest(url.encode())[:24],
@@ -350,6 +358,7 @@ def structured_job(j, url, *, advert="", page_url=None):
         posted_at=posting_date(j.get("datePosted")),
         work_arrangement="remote" if remote else "unknown",
         employer_evidence=evidence,
+        **schema_base_salary(j.get("baseSalary")),
     )
 
 
@@ -432,6 +441,7 @@ def discover(kind, board, *, fetch=None):
                 "lever:" + board,
                 source_requisition=f"lever:{board}:{j['id']}" if j.get("id") else "",
                 work_arrangement=j.get("workplaceType", "unknown"),
+                **lever_salary(j),
             )
             for j in postings
         ]

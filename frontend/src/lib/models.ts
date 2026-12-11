@@ -37,6 +37,13 @@ export interface Profile {
   include_unknown: boolean;
 }
 export interface Salary {
+  conversion?: { currency: string; rate: number; as_of: string; source: string };
+  estimate?: {
+    sources: string[];
+    as_of: string;
+    reason: string;
+    confidence: "low" | "medium" | "high";
+  };
   min?: number;
   max?: number;
   currency?: string;
@@ -169,6 +176,7 @@ export interface Application {
   comments: ReviewComment[];
 }
 export interface WorkspaceSettings {
+  salary_floor?: { minimum: number; currency: string; period: string } | null;
   matching_key?: string;
   agent_queue?: boolean;
   workspace_id?: string;

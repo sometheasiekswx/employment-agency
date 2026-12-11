@@ -126,6 +126,22 @@ before recording a new check; never change a timestamp merely to pass.
 An external receipt's `recorded_at` is the time the attestation was saved, not
 an assertion that the app visited that page at that time.
 
+## Research salary for every checked job
+
+Check the original employer listing and its official board for a published amount. Save it in `job.salary` with its original currency, bounds, pay period and stated pay basis. Leave `salary.estimate` absent for employer-published pay.
+
+When pay is undisclosed, research the closest available comparisons. Prefer the same employer, city, role and seniority. Cross-check against independent local postings or a dated compensation survey where available. Explain adjustments for differences in responsibilities, level, location, pay period and compensation basis. An applicant's asking price, bonuses and total compensation do not establish fixed base pay.
+
+Save the best defensible range in the same Salary field. Include `estimate.sources` (source URLs), `as_of` (YYYY-MM-DD), `reason` and `confidence` (low, medium or high). Use equal bounds for a point estimate. For example:
+
+```json
+{"salary":{"min":6000,"max":7000,"currency":"CAD","period":"month","basis":"gross_base","estimate":{"sources":["https://example.org/published-pay-band"],"as_of":"2026-01-15","reason":"Comparable local roles at the same level publish this monthly base range.","confidence":"medium"}}}
+```
+
+Use the `job-salary` operation with `job_id` and `salary` to update pay alone. Supply the last-read salary as `expected_salary` when correcting an existing record. Read back the stored values. Jobs, search and application details display researched pay with `~`; preserve that marker in reports. Later employer-published pay supersedes the estimate. Keep the applicant's negotiation expectation separate.
+
+Every checked job needs published pay or a supported estimate before research can complete, including jobs that will be excluded. When evidence cannot support a figure, report the salary blocker. The workspace-wide `workspace-settings.salary_floor` applies to every current and future profile alongside its individual minimum. A configured minimum is a hard lower bound. Only count roles whose comparable fixed base lower bound reaches it, including equality. For other currencies, preserve the original figures and attach an optional `salary.conversion` with the target `currency`, the positive `rate` (target units per original unit), `as_of` and the exchange-rate `source` URL. The app compares calendar pay periods and shows the dated conversion in the full salary display. Exclude bands crossing the minimum and withhold roles whose currency, period or pay basis cannot be compared.
+
 ## Retrieve and verify company logos
 
 Read GET `/api/company-logo-inventory`. For each covered, verified employer,
