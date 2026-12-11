@@ -57,6 +57,7 @@ const {
     .fill("Build Python APIs and integration tests.");
   await page.getByLabel("Requirements —").fill("Python APIs");
   await page.getByRole("button", { name: "Save job" }).click();
+  await page.getByRole("link", { name: "View saved role", exact: true }).waitFor();
   await page.getByRole("button", { name: "Rank saved jobs" }).click();
   await page
     .getByRole("heading", { name: "Software Engineer · Fictional Systems" })
@@ -128,10 +129,13 @@ const {
     .fill("Reviewed the tailored files.");
   await page.getByRole("button", { name: "Save comment", exact: true }).click();
   await page.getByText("Review history (1)", { exact: true }).waitFor();
+  const removalNotice = page.locator(`.removal-feedback-notice[data-job-id="${selectedJob}"]:visible`);
   await removalControl(page, selectedApplication).click();
+  await removalNotice.getByText("Removed Software Engineer · Fictional Systems.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Removed 1", exact: true }).click();
   await selectApplication(page, selectedApplication);
   await removalControl(page, selectedApplication, true).click();
+  await removalNotice.getByText("Restored Software Engineer · Fictional Systems.", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Active 1", exact: true }).click();
   await selectApplication(page, selectedApplication);
   await page
