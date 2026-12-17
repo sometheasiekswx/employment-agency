@@ -26,7 +26,7 @@ class ResearchRelease(unittest.TestCase):
                 result = subprocess.run(
                     [sys.executable, '-m', 'employment_agency', '--workspace', str(path),
                      'action', 'research-workflow'],
-                    input='', text=True, capture_output=True, timeout=10,
+                    input='', encoding='utf-8', capture_output=True, timeout=10,
                 )
         self.assertEqual(result.returncode, 0, result.stderr)
         workflow = json.loads(result.stdout)
