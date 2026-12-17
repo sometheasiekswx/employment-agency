@@ -78,6 +78,8 @@ class ApplicationJourney(unittest.TestCase):
         self.assertEqual(handoff['workspace_id'], self.w.workspace_id)
         self.assertIn('application-context', handoff['text'])
         self.assertIn('Apply for these exact roles', handoff['text'])
+        self.assertIn('assessment.salary_notes', handoff['text'])
+        self.assertNotIn('lower bound meets it', handoff['text'])
         self.assertEqual(handoff['blockers'], [])
         self.assertNotIn(self.fact['text'], handoff['text'])
         self.assertNotIn('alex@example.test', handoff['text'])

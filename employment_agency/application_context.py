@@ -12,6 +12,17 @@ from .workspaces import inside, settings
 
 CHANNELS = ('website', 'telegram', 'email')
 CONTEXT_BATCH_LIMIT = 100
+SALARY_SCREENING = (
+    'For each configured minimum, accept comparable fixed base pay when the lower bound meets it or the '
+    'upper bound exceeds it. This applies to published pay and sourced estimates. Show the full range and '
+    'flag when the minimum is not guaranteed; company-research lists that case in match.salary_notes. '
+    'Keep the private minimum out of employer-facing material.'
+)
+APPLICATION_SALARY = (
+    'application-context applies each private salary minimum without revealing it: salary hard_conflicts mean '
+    'the pay falls short, and assessment.salary_notes flags pay that may start below a minimum. Report either '
+    'to the user and keep both out of employer-facing material.'
+)
 UNSET_STAGE = object()
 LISTING_FIELDS = (
     'id', 'title', 'employer', 'location', 'description', 'requirements', 'url', 'email',
@@ -354,6 +365,7 @@ def handoff(service, args):
         f'Workspace: {service.w.path}',
         f'Workspace ID: {service.w.workspace_id}',
         'Read the workspace instructions and the shared app’s docs/agents.md.',
+        APPLICATION_SALARY,
         'Write a vacancy-specific cover letter in paragraphs, using its actual work and confirmed examples. '
         'Use the final version’s résumé-first application.pdf for a combined upload, email or Telegram when available. '
         'Open it to verify the page order. Use the individual PDFs in separately named fields and only the CV in a CV-only field.',
@@ -399,8 +411,9 @@ def research_handoff(service, args, *, api_origin=None):
         'Read the workspace instructions and this exact workflow guide. If either the workspace or guide is inaccessible '
         'or does not match, report the blocker before research. Never guess the connection or silently use another build.',
         'Research pay for every checked job. Save employer-published pay or a dated, sourced salary.estimate in the '
-        'Salary field with job-salary. Display estimates with ~. Apply the configured minimum to the comparable '
-        'fixed base lower bound. Missing salary research blocks completion, including on jobs you exclude.',
+        'Salary field with job-salary. Display estimates with ~. Missing salary research blocks completion, '
+        'including on jobs you exclude.',
+        SALARY_SCREENING,
         'Judge fit yourself: a role fits when it matches the profile’s target roles and confirmed career facts and '
         'meets its location and work-arrangement preferences, including remote work where the profile accepts it. '
         'The app’s suitability check applies only the profile’s hard limits, so a role it returns is not necessarily '

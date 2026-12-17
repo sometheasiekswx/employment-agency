@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Searches and applications accept pay that crosses a private minimum. Comparable fixed base pay passes each workspace and profile minimum when its lower bound meets it or its upper bound exceeds it, so a range starting below the minimum can now appear in Jobs, research shortlists and preparation. An "up to" amount must exceed the minimum. Such roles carry the non-blocking note "Pay may start below private minimum" in role details, search results and agent context. The bundled guide's fingerprint changes, so start new research tasks after upgrading.
+
 ## 0.10.0 — 11 December 2026
 
 - Each job search presents at most five jobs that fit, across different but related role types. `company-research-complete` now requires the `shortlist` an agent will present. It refuses more than five roles, more than two of one role type, repeated vacancies and unavailable roles. Find new jobs applies the same limit and leaves out roles outside the profile's preferences. Every checked listing stays in Jobs. The bundled guide's fingerprint changes, so start new research tasks after upgrading.

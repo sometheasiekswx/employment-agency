@@ -183,15 +183,15 @@ class ResearchShortlist(unittest.TestCase):
         self.s.action('workspace-settings', {'salary_floor': {'minimum': 3000, 'currency': 'CAD', 'period': 'month'}})
         root = 'https://example.test/careers'
         jobs = [{**self.first, 'id': None, 'url': f'{root}/{amount}', 'title': f'Engineer {amount}',
-                 'salary': {'min': amount, 'max': 4000, 'basis': 'gross_base', 'currency': 'CAD', 'period': 'month'}}
-                for amount in (2500, 3000)]
+                 'salary': {'min': amount, 'max': ceiling, 'basis': 'gross_base', 'currency': 'CAD', 'period': 'month'}}
+                for amount, ceiling in ((2100, 2900), (2500, 4000), (3000, 3000))]
         page = {'url': root, 'title': 'Careers', 'text': 'Fictional roles.', 'links': [], 'jobs': jobs}
         with patch.object(Fetch, 'page', return_value=('http', page)):
             self.s.action('discovery-start', {'urls': [root]})
             result = self.s.discovery.wait()
         self.assertEqual(result['status'], 'complete', result)
-        self.assertEqual(len(result['sources'][0]['job_ids']), 2)
-        self.assertEqual(titles(result['jobs']), ['Engineer 3000'])
+        self.assertEqual(len(result['sources'][0]['job_ids']), 3)
+        self.assertEqual(sorted(titles(result['jobs'])), ['Engineer 2500', 'Engineer 3000'])
 
 
 if __name__ == '__main__':

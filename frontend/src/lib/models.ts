@@ -225,6 +225,7 @@ export interface Match {
   gaps: string[];
   evidence: unknown;
   preferences: unknown;
+  salary_notes?: string[];
   salary_expectation: unknown;
 }
 export interface RankedJob {

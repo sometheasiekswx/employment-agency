@@ -439,6 +439,7 @@ export function OpportunityInspector({
   const warnings = [
     ...new Set([
       ...match.unknowns,
+      ...(match.salary_notes ?? []),
       ...evidenceGaps.map((gap) => `Missing evidence: ${gap}`),
     ]),
   ];

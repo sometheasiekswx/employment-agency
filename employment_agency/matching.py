@@ -1,7 +1,7 @@
 """Transparent lexical evidence, not an ATS score or eligibility determination."""
 
 import re
-from .salaries import minimum_conflict
+from .salaries import MINIMUM_UNCERTAIN, minimum_conflict, minimum_uncertain
 from datetime import date, datetime, timezone
 
 
@@ -139,6 +139,14 @@ def constraints(job, profile, hay=None):
     return hard, unknown, preferences
 
 
+def salary_notes(job, profile):
+    """Non-blocking notes for pay that passes a minimum only through its upper bound."""
+    limits = (profile, profile.get("workspace_salary_floor") or {})
+    if any(minimum_uncertain(job.get("salary"), limit) for limit in limits):
+        return [MINIMUM_UNCERTAIN]
+    return []
+
+
 class _Coverage:
     """Only the length of the fact shortlist affects display order and eligibility."""
 
@@ -239,6 +247,7 @@ def _assess(job, profile, index, coverage=None):
         "hard_conflicts": hard,
         "unknowns": unknown,
         "preferences": preferences,
+        "salary_notes": salary_notes(job, profile),
         "evidence": evidence,
         "gaps": gaps,
         "stretch": stretch,

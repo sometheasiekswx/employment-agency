@@ -259,8 +259,10 @@ export function SearchResults() {
           {match.hard_conflicts.length > 0 && (
             <p className="error">{match.hard_conflicts.join("; ")}</p>
           )}
-          {match.unknowns.length > 0 && (
-            <p className="warning">{match.unknowns.join("; ")}</p>
+          {match.unknowns.length + (match.salary_notes?.length ?? 0) > 0 && (
+            <p className="warning">
+              {[...match.unknowns, ...(match.salary_notes ?? [])].join("; ")}
+            </p>
           )}
           {match.gaps.length > 0 && (
             <p>Missing evidence: {match.gaps.join("; ")}</p>

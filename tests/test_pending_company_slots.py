@@ -530,7 +530,8 @@ class PendingCompanySlots(TestCase):
                          'strongest fitting role of each distinct role type', 'different but related',
                          'whether or not they fit', 'omitted and that they remain in Jobs',
                          'every checked job ID still goes to company-research and company-research-complete',
-                         'one compared job ID for every vacancy_group_id in the basis'):
+                         'one compared job ID for every vacancy_group_id in the basis',
+                         'lower bound meets it or the upper bound exceeds it', 'match.salary_notes'):
             self.assertIn(required, prompt['text'])
         self.assertNotIn('every eligible role', prompt['text'])
         self.assertNotIn('company-logo-inventory lists', prompt['text'])

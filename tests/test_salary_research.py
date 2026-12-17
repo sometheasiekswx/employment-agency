@@ -28,15 +28,17 @@ class SalaryResearch(TestCase):
         self.assertFalse(salaries.research_problem(self.band))
         self.assertTrue(salaries.research_problem({}))
 
-    def test_floor_uses_the_lower_bound_for_real_and_researched_pay(self):
+    def test_published_and_researched_ranges_can_cross_the_minimum(self):
         limit = {'minimum': 2000, 'currency':'CAD', 'period':'month'}
         for metadata in ({}, {'estimate': self.evidence}):
             band = self.band | metadata
             self.assertFalse(salaries.minimum_conflict(band, limit))
-            self.assertTrue(salaries.minimum_conflict(band | {'min': 1999}, limit))
-            self.assertTrue(salaries.minimum_conflict(band | {'min': 0}, limit))
-            self.assertFalse(salaries.minimum_conflict(band | {'max': 0}, limit))
-            self.assertFalse(salaries.minimum_conflict(band | {'min': 24000, 'max': 30000, 'period': 'year'}, limit))
+            self.assertFalse(salaries.minimum_conflict(band | {'min': 1999}, limit))
+            self.assertFalse(salaries.minimum_conflict(band | {'max': 2000}, limit))
+            self.assertTrue(salaries.minimum_conflict(band | {'min': 1800, 'max': 2000}, limit))
+            self.assertTrue(salaries.minimum_conflict(band | {'min': 1800, 'max': 1999}, limit))
+            self.assertFalse(salaries.minimum_conflict(band | {'min': 18000, 'max': 24001, 'period': 'year'}, limit))
+            self.assertTrue(salaries.minimum_conflict(band | {'min': 18000, 'max': 24000, 'period': 'year'}, limit))
             self.assertTrue(salaries.minimum_conflict(band | {'currency': 'EUR'}, limit))
             converted = band | {'currency': 'EUR', 'conversion': {'currency': 'CAD', 'rate': 1.5,
                                  'source':'https://rates.example.test/history', 'as_of':'2025-03-01'}}
@@ -44,8 +46,38 @@ class SalaryResearch(TestCase):
             self.assertTrue(salaries.minimum_conflict(converted | {'currency': ''}, limit))
             with self.assertRaises(ValueError):
                 salary_record(converted | {'currency': ''})
-            self.assertTrue(salaries.minimum_conflict(converted | {'min': 1000}, limit))
+            self.assertFalse(salaries.minimum_conflict(converted | {'min': 1000, 'max': 1400}, limit))
+            self.assertTrue(salaries.minimum_conflict(converted | {'min': 1000, 'max': 1300}, limit))
             self.assertTrue(salaries.minimum_conflict(band | {'basis': 'net'}, limit))
+
+    def test_one_sided_published_amounts_use_only_the_available_bound(self):
+        limit = {'minimum': 2000, 'currency': 'CAD', 'period': 'month'}
+        self.assertFalse(salaries.minimum_conflict(self.band | {'min': 0}, limit))
+        self.assertEqual(salaries.minimum_conflict(self.band | {'min': 0, 'max': 2000}, limit),
+                         'Advertised maximum does not exceed private minimum')
+        self.assertFalse(salaries.minimum_conflict(self.band | {'max': 0}, limit))
+        self.assertTrue(salaries.minimum_conflict(self.band | {'max': 0, 'min': 1999}, limit))
+
+    def test_pay_that_passes_only_through_its_upper_bound_is_flagged(self):
+        limit = {'minimum': 2000, 'currency': 'CAD', 'period': 'month'}
+        for salary, uncertain in ((self.band, False), (self.band | {'min': 1999}, True),
+                                  (self.band | {'min': 0}, True), (self.band | {'max': 0}, False),
+                                  (self.band | {'min': 1800, 'max': 2000}, False),
+                                  (self.band | {'min': 1800, 'max': 1999}, False)):
+            with self.subTest(salary=salary):
+                self.assertEqual(salaries.minimum_uncertain(salary, limit), uncertain)
+                self.assertFalse(uncertain and salaries.minimum_conflict(salary, limit))
+        self.assertFalse(salaries.minimum_uncertain(self.band | {'min': 1999}, {}))
+        profile = {'minimum': 1500, 'currency': 'CAD', 'period': 'month',
+                   'workspace_salary_floor': limit}
+        job = {'title': 'Engineer', 'salary': self.band | {'min': 1800}}
+        self.assertEqual(matching.match(job, profile, [])['salary_notes'], [salaries.MINIMUM_UNCERTAIN])
+        self.assertEqual(matching.match(job | {'salary': self.band}, profile, [])['salary_notes'], [])
+        self.assertEqual(matching.match(job, profile | {'workspace_salary_floor': {}}, [])['salary_notes'], [])
+        short = job | {'salary': self.band | {'min': 1200, 'max': 1800}}
+        self.assertEqual(matching.constraints(short, profile)[0], ['Advertised maximum below private minimum'])
+        self.assertEqual(matching.constraints(short, profile | {'minimum': 0})[0],
+                         ['Advertised maximum below private minimum'])
 
     def test_scrapers_keep_employer_pay_and_ignore_third_party_predictions(self):
         info = {'baseSalary': {'currency': 'CAD', 'value': {'minValue': '2000', 'maxValue': 2500,
@@ -92,6 +124,14 @@ class SalaryWorkspace(TestCase):
         context = application_context.role_context(self.s, state, state['jobs'][0], profile_id=profile['id'])
         self.assertNotIn('workspace_salary_floor', context['profile'])
         self.assertNotIn('minimum', context['profile'])
+        self.assertEqual(context['assessment']['salary_notes'], [])
+        crossing = actual | {'min': 2000, 'max': 2600}
+        self.s.action('job-salary', {'job_id': job['id'], 'salary': crossing, 'expected_salary': actual})
+        state = self.w.read()
+        context = application_context.role_context(self.s, state, state['jobs'][0], profile_id=profile['id'])
+        self.assertEqual(context['assessment']['salary_notes'], [salaries.MINIMUM_UNCERTAIN])
+        self.assertEqual(context['assessment']['hard_conflicts'], [])
+        self.assertNotIn('2400', json.dumps(context['assessment']['salary_notes']))
 
     def test_discovery_refresh_preserves_an_estimate_until_the_employer_publishes_pay(self):
         _, _, job = self.seed()

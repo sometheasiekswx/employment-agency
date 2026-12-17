@@ -127,33 +127,54 @@ def research_problem(salary):
     return ''
 
 
-def minimum_conflict(salary, profile):
+MINIMUM_UNCERTAIN = 'Pay may start below private minimum'
+
+
+def _minimum_check(salary, profile):
+    """Return the conflict with one configured minimum and whether passing pay may start below it."""
     minimum = profile.get('minimum', 0)
     if not minimum:
-        return ''
+        return '', False
     if (not has_amount(salary) or salary.get('basis') != 'gross_base'
             or salary.get('period') not in PERIODS or not currency_code(salary.get('currency'))):
-        return 'Salary cannot be compared to private minimum'
+        return 'Salary cannot be compared to private minimum', False
     rate = 1
     if salary.get('currency') != profile.get('currency'):
         conversion = salary.get('conversion')
         if conversion_problem(conversion) or conversion['currency'] != profile.get('currency'):
-            return 'Salary cannot be compared to private minimum'
+            return 'Salary cannot be compared to private minimum', False
         rate = conversion['rate']
     # Calendar periods can be compared without assuming working days or hours.
     annual = {'year': 1, 'month': 12, 'week': 52}
     unit, target = salary['period'], profile.get('period')
     if unit != target and (unit not in annual or target not in annual):
-        return 'Salary cannot be compared to private minimum'
+        return 'Salary cannot be compared to private minimum', False
     factor = Decimal(str(rate)) * annual.get(unit, 1)
     threshold = Decimal(str(minimum)) * annual.get(target, 1)
+    lower = salary.get('min') or 0
+    floor_met = bool(lower) and Decimal(str(lower)) * factor >= threshold
     maximum = salary.get('max') or 0
     label = 'Estimated' if 'estimate' in salary else 'Advertised'
-    if maximum and Decimal(str(maximum)) * factor < threshold:
-        return label + ' maximum below private minimum'
-    lower = salary.get('min') or 0
+    if maximum:
+        ceiling = Decimal(str(maximum)) * factor
+        if ceiling > threshold:
+            return '', not floor_met
+        if ceiling < threshold:
+            return label + ' maximum below private minimum', False
+        if not lower:
+            return label + ' maximum does not exceed private minimum', False
+    # Reached when the maximum equals the minimum or is absent: the lower bound must then meet it.
     if not lower:
-        return 'Salary lower bound is unknown for the private minimum'
-    if Decimal(str(lower)) * factor < threshold:
-        return label + ' lower bound below private minimum'
-    return ''
+        return 'Salary lower bound is unknown for the private minimum', False
+    if not floor_met:
+        return label + ' lower bound below private minimum', False
+    return '', False
+
+
+def minimum_conflict(salary, profile):
+    return _minimum_check(salary, profile)[0]
+
+
+def minimum_uncertain(salary, profile):
+    """True when pay passes the minimum only because its upper bound exceeds it."""
+    return _minimum_check(salary, profile)[1]
