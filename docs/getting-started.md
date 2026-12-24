@@ -6,11 +6,13 @@ Use the [README setup](../README.md#run-locally) to start the local app with you
 
 At first launch, check the displayed folder and choose **Use this workspace**. Use **Open Folder** to select an existing workspace or create a separate one in an empty folder or new Git repository. **Settings → Workspace files** shows the active path later. [Folder selection and platform requirements](workspace-folder-selection.md)
 
+In a new workspace built from current source, **Opportunities → Jobs** shows [three links for your first draft](first-run.md). The suggested step follows your saved facts, name and search profile. The links disappear after you add a job. On v0.10.0, use the navigation labels below directly.
+
 ## 2. Add your master CV and review the facts
 
 Open **Career profile → Import resume**. Supported files are PDF, DOCX, TXT, Markdown and TeX, up to 10 MB in the local app. A scanned PDF needs selectable text or OCR before import. Imported TeX is read as text; it is not compiled.
 
-Leave **Use this file as my master resume** checked for your main CV and click **Import for review**. Choose **Review master changes**, inspect the proposed facts, exclude unwanted lines and confirm the remainder. **Source changes** shows the text differences. Review **Your details** and save any contact details the import did not extract.
+Leave **Use this file as my master resume** checked for your main CV and click **Import for review**. Choose **Review master changes**, inspect the proposed facts, exclude unwanted lines and confirm the remainder. **Source changes** shows the text differences. Under **Your details**, enter your name if it is missing, check your contact details and choose **Save details**. The app needs a name to generate a CV.
 
 To add supporting experience without replacing the master, uncheck **Use this file as my master resume**, or use **Add experience or a skill**. These facts need individual confirmation. Edit inaccurate text, category, employer association or dates before confirming it. Keep an uncertain employer association blank. Retire an irrelevant fact to exclude it from future drafts; previous application documents remain preserved.
 
@@ -37,7 +39,7 @@ Choose the route that matches the information you have:
 | A public careers page or several URLs | **Find new jobs**; supply HTTPS URLs, review source outcomes and any partial results. |
 | A supported employer board or remote feed | Register it under **Live sources**, then select it in **Find new jobs**. Board identifiers are explained in [local discovery](running-locally.md#find-new-jobs). |
 | One listing with JobPosting structured data | **Add opportunity → Import URL**. If the site cannot be imported, paste the advert manually. |
-| Advert text, a blocked site or an unsupported listing | **Paste an advert or add details manually**. Preserve the source URL and leave unknown details unknown. |
+| Advert text, a blocked site or an unsupported listing | **Add opportunity → Paste an advert or add details manually**. Enter a job title and the advert. Add the employer, exact location and source URL when known. Choose **Save job → View saved role**. |
 | An external coding agent researching companies | Follow the [agent workflow and Codex gate](agents.md#enable-the-codex-job-research-gate), including the cooldown lookup before each search. |
 
 The app searches the sources you supply. String reads public pages and can render JavaScript. When its free allowance is exhausted, Firecrawl can check up to two pages. Sources requiring sign-in or manual review appear in the search results with their status. [Local discovery](running-locally.md#find-new-jobs)

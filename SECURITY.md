@@ -10,7 +10,11 @@ The current local SQLite app supports **Apply for me** through a verified Codex 
 
 No application telemetry or scheduler is included. Remote exposure, new external-action channels and changes to agent execution require a corresponding threat-model review; do not treat drafting or a Reviewed status as submission approval.
 
-Report vulnerabilities privately through GitHub private vulnerability reporting when enabled. Avoid placing personal data, API keys or workspace exports in issues.
+## Report a security concern
+
+Use **Security → Report a vulnerability** on GitHub when available. If that option is missing, use the public contact on the [maintainer’s GitHub profile](https://github.com/sometheasiekswx) to arrange a private report. Keep details out of public issues and PRs. Include the affected version and a minimal fictional reproduction. Never send personal records, access tokens or workspace exports.
+
+## Local data and integrations
 
 
 New local workspaces use SQLite database schema 7. The live database is ignored by Git; the app publishes a schema-3 readable snapshot and verifies it before restore. Legacy JSON schema-2 workspaces remain supported with fewer capabilities. Both keep local provider permissions outside portable records. Workspace switching is refused during preparation, delivery or connected application work; a successful switch closes discovery and rotates the browser mutation token, rejecting writes from an old tab. The software checkout itself cannot be selected as a personal workspace; choose an external directory or the ignored `workspace/` subfolder. Application paths reject traversal and symlink components. Named document routes check registered manifests and file hashes before serving bytes.

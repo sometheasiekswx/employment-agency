@@ -1,11 +1,49 @@
 # Coding-agent workflow
 
-A coding agent can use the CLI or the local UI. Close the app before using a CLI command against the same workspace: the exclusive process lock prevents competing writers. Never provide a workspace export to a public issue or repository.
+| Goal | Start here |
+| --- | --- |
+| Verify a clean source checkout without personal data | [Fictional first draft](#make-a-fictional-draft) |
+| Use an installed app from Codex, Claude Code or another local agent | [Check a running app](#check-a-running-app) |
+| Research real jobs | [Company lookup](#companies-to-skip-before-research), then [research workflow](#research-five-companies) |
+| Prepare a draft or record a real outcome | [CLI cookbook](#copyable-cli-cookbook) · [Application journey](#application-journey-in-the-local-sqlite-workspace) |
+| Modify code | [Repository instructions](../AGENTS.md) · [Contributing](../CONTRIBUTING.md#first-checkout) |
 
-```sh
-employment-agency --workspace PRIVATE_PATH state
-employment-agency --workspace PRIVATE_PATH action OPERATION --input input.json
+## Make a fictional draft
+
+From a fresh checkout run `python3 start.py --smoke` or `py -3 start.py --smoke` on Windows. Setup downloads dependencies. After setup, the [runnable example](../examples/first_draft.py) uses the CLI offline, with a fresh temporary configuration and SQLite workspace. It reads [sample inputs](../examples/workflow.json), confirms one fictional fact, saves a role and profile, passes their returned IDs to `local-package` and checks the saved draft and the PDF headers. The temporary folder is removed on exit.
+
+```json
+{"status": "draft", "fictional": true, "verified": ["resume.pdf", "cover-letter.pdf"], "submitted": 0}
 ```
+
+Exit code 0 and this JSON on standard output mean the example passed. Build logs go to standard error. Stop on a nonzero status and [resolve the first error](running-locally.md#troubleshooting). For an interactive sample, [open the CLI demo](demo.md#start-and-reopen).
+
+## Check a running app
+
+The wheel includes the research guide. No checkout or hook installation is needed for this check. Use an agent on the same computer as the app with permission to read local workspace metadata. A cloud agent's loopback address points to its own machine. Never expose the private app publicly for an agent.
+
+Copy the path from **Settings → Workspace files** into this prompt. Change the port to match the terminal if needed.
+
+```text
+Check my local Employment Agency connection. The expected workspace is
+<PASTE THE ABSOLUTE PATH HERE>. Use only http://127.0.0.1:8766, without
+a proxy or redirects. GET /api/runtime and require mode "local".
+GET /api/company-avoid and check that result.workspace is the expected
+path and result.companies is an array. Stop if any check fails.
+GET /api/research-workflow and check that the SHA-256 of result.text
+as UTF-8 matches result.sha256. Report only pass/fail, package version
+and the number of companies on cooldown. Do not print paths, employer
+names or tokens. Do not read state, post changes, contact a job site,
+spend money, upload files or apply.
+```
+
+An empty list is valid only after the path check. A lock means a server or another process owns the folder. Use the running app's API or stop it before using the CLI. Never delete a lock to continue. On a 403, check the exact host and port. After a switch, recheck the workspace and obtain a fresh token before any authorized write.
+
+For a real search, check the active profile in **Jobs**, choose **Copy AI research prompt** and review the text before sharing. The prompt includes private workspace details. With permission to research, use the guide from that running build, rerun the [lookup](#companies-to-skip-before-research) before each search and follow-up, and report completion gaps. Copying a prompt does not grant permission to spend, upload, send or submit. [Optional Codex hooks](#enable-the-codex-job-research-gate)
+
+## Work with real records
+
+Stop the app before a CLI operation on the same workspace. Use an explicit path every time. `init` creates data but does not select the remembered workspace. The tagged v0.10.0 CLI can create an empty fallback if the path is omitted. Never paste state, tokens, files or exports into public reports.
 
 The CLI and UI share operation validators in [`service.py`](../employment_agency/service.py). [Example payloads](../examples/workflow.json) cover identity, facts, profiles, jobs and a local run. Use the separate `export` command for a backup. The CLI supports JSON from `--input` or standard input. `save-job` takes `{ "id": "job-id", "saved": true }` to set a role's To apply choice and `false` to clear it. Listing imports and refreshes preserve that choice.
 
@@ -160,7 +198,7 @@ retain its `id` as `research_id`. Pass that ID to scraper, logo and research ope
 Copying instructions does not start a task or mutate workspace state.
 
 1. Run the lookup above. Read the selected search profile and the recorded submission history through the app. Skip active cooldowns and use employer identity and verified aliases to avoid duplicates. Also skip companies already presented in this conversation or excluded by the user. Check unresolved history against the decision records before treating a company as new. A role fits when it matches the profile's target roles and confirmed career facts and meets its location and work-arrangement preferences, including remote work where the profile accepts it; the app's suitability check applies only the profile's hard limits. Count a company only if it has at least one fitting role.
-2. Look for hiring employers where the user has never applied. Use `company-research-check` with `{"name":"HIRING EMPLOYER"}` before a targeted fetch to check prior submissions, remaining slots and unresolved history. Check the official careers site and each accessible employer-owned board. Identify boards from the careers site's links and make at most one direct request per board API; repeated probing, notably of `apply.workable.com`, can trigger HTTP 429 rate limiting that also blocks the app's Workable scraper on the same network, because Workable's account API redirects there. For a registered board, call `company-research-source` with the hiring employer `name`, `source_id` and `evidence_url` for the official careers page that identifies the employer and links the board. The operation rechecks company history before fetching, retains the checked ownership evidence and returns the imported `job_ids`. Use [public-source discovery](#find-jobs-from-public-sources) for other careers sites and feed URLs. Review uncertain listings and import them with `job` only after checking the original. Preserve listing URLs, requisitions, checked dates, locations and requirements. Record the sources checked and any pages that were blocked or incomplete. Use previously applied employers with available slots only to fill a shortfall.
+2. Look for hiring employers where the user has never applied. Use `company-research-check` with `{"name":"HIRING EMPLOYER"}` before a targeted fetch to check prior submissions, remaining slots and unresolved history. Check the official careers site and each accessible employer-owned board. Identify boards from the careers site's links and make at most one direct request per board API; repeated probing, notably of `apply.workable.com`, can trigger HTTP 429 rate limiting that also blocks the app's Workable scraper on the same network, because Workable's account API redirects there. For a registered board, call `company-research-source` with the task's `research_id`, hiring employer `name`, `source_id` and `evidence_url` for the official careers page that identifies the employer and links the board. The operation rechecks company history before fetching, retains the checked ownership evidence and returns the imported `job_ids`. Use [public-source discovery](#find-jobs-from-public-sources) for other careers sites and feed URLs. Review uncertain listings and import them with `job` only after checking the original. Preserve listing URLs, requisitions, checked dates, locations and requirements. Record the sources checked and any pages that were blocked or incomplete. Use previously applied employers with available slots only to fill a shortfall.
 3. Pass every checked workspace job ID from those companies to `company-research` with the selected profile. The shared ranker presents up to five companies, with first-time employers before fallback employers. It returns eligible checked roles and source status where the board is configured. Review `needs_review` for unresolved employer history and `completion.blockers` for employer identity, listing availability and required highlight reviews. The ranker returns at most five companies, so judge fit across every checked company, calling `company-research` with one employer's job IDs to review it. If fewer than five checked companies have a fitting role, report the count and coverage.
 4. Collect each verified employer's logo. Read `GET /api/company-logo-inventory`, then call `company-logo-backfill` for missing marks using the verified employer ID and official branding evidence. Verify the mark in Jobs. If the source is inaccessible, unsupported or ambiguous, report that coverage gap and keep the initials.
 5. Resolve the flagged listing and employer gaps using current evidence. Compare all suitable, distinct roles at each covered employer using the active profile and confirmed career facts. If an employer has more than two distinct suitable vacancies by the app's suitability check, whether or not they fit, read the full current comparison basis and record exactly two with `company-best-matches`, comparing one job ID for every vacancy group in the basis. Prefer fitting roles as picks; if fewer than two fit, pick the closest suitable roles and say why each is a stretch. Give each pick a brief fit reason tied to specific confirmed fact IDs. The recommendation is separate from To apply and does not use a company slot.
@@ -168,11 +206,11 @@ Copying instructions does not start a task or mutate workspace state.
 7. Before reporting completion, call `company-research-complete` with the same workspace, search profile, research ID and complete set of checked job IDs, plus the `shortlist`. Each entry has a `job_id`, a `role_type` naming the kind of work, and a fit `reason` of up to 240 characters. Pass an empty list when nothing fits. Present the `shortlist` it returns. It rechecks the full current inventory of every covered company, including any outside the five-company presentation. It returns `completion.ready: true` when the required reviews, source receipts and logo checks pass. Report `completion.gaps` even on success. If completion is refused, report incomplete research and the specific unresolved blockers.
 
 ```sh
-employment-agency --workspace /absolute/path/to/workspace action company-research --input research.json
-employment-agency --workspace /absolute/path/to/workspace action company-research-complete --input research.json
+.venv/bin/python -m employment_agency --workspace /absolute/path/to/workspace action company-research --input research.json
+.venv/bin/python -m employment_agency --workspace /absolute/path/to/workspace action company-research-complete --input completion.json
 ```
 
-`research.json` supplies `{"workspace_id":"CURRENT_WORKSPACE_ID","profile_id":"ID_FROM_STATE","research_id":"ID_FROM_RESEARCH_START","job_ids":["CHECKED_JOB_ID"]}`. With the app running, use the protected `POST /api/company-research` and `POST /api/company-research-complete`. For `company-research-complete`, add `"shortlist":[{"job_id":"CHECKED_JOB_ID","role_type":"Product management","reason":"Specific supported fit reason"}]`; an invalid shortlist returns HTTP 400. Finalization requires the task ID: old callers cannot bypass the source and logo checks by omitting it. An incomplete finalization returns HTTP 409 with `result.completion.blockers`. The shared CLI writes the result as JSON and exits with status 2 for the same blockers. Earlier assessment callers can omit the workspace and task IDs from `company-research`, but receive a task-required blocker.
+`research.json` supplies `{"workspace_id":"CURRENT_WORKSPACE_ID","profile_id":"ID_FROM_STATE","research_id":"ID_FROM_RESEARCH_START","job_ids":["CHECKED_JOB_ID"]}`. With the app running, use the protected `POST /api/company-research` and `POST /api/company-research-complete`. For `completion.json`, copy the contents of `research.json` and add `"shortlist":[{"job_id":"CHECKED_JOB_ID","role_type":"Product management","reason":"Specific supported fit reason"}]`; an invalid shortlist returns HTTP 400. Finalization requires the task ID: old callers cannot bypass the source and logo checks by omitting it. An incomplete finalization returns HTTP 409 with `result.completion.blockers`. The shared CLI writes the result as JSON and exits with status 2 for the same blockers. Earlier assessment callers can omit the workspace and task IDs from `company-research`, but receive a task-required blocker.
 
 `discovery-start` and `company-research-source` record source receipts when supplied `research_id`. Completion requires receipts for the current checked listing content and refuses omitted job IDs already recorded in the task, active discovery, or a different guide version. An external browser fallback must be explicitly recorded with `company-research-record`; it remains labeled as operator evidence, not a shared scraper result. Inspect `company-research-status` with the workspace and research IDs for durable outcomes. A new research request needs a new task.
 

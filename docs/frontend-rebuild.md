@@ -10,7 +10,7 @@ Use React components and TypeScript with Next.js App Router and a static export 
 
 | Area | Required behavior |
 | --- | --- |
-| Workspace | Setup, location, native Open Folder, cancellation, existing/empty-folder selection, Save, settings, stale-tab rejection, active-run protection |
+| Workspace | First-run links for experience, name, profile and job entry in empty local Jobs, setup, location, native Open Folder, cancellation, existing/empty-folder selection, Save, settings, stale-tab rejection, active-run protection |
 | Career | Identity, PDF/Word/TeX/text import and size limits, supplemental facts, edit/confirm/retire/conflict states, master diff/identity/facts/conflicts/confirmation |
 | Search | Multiple profiles, filters/expectations, manual jobs with all metadata and salary evidence, edit jobs, URL import, sources/status/refresh, ranking/evidence/gaps, explicit handoff selection in Search |
 | Company board | Company grouping with location filters; original logo in header/details, initials fallback, title-first previews, vertically stacked remove/save controls and status beside location. Ordinary save/remove/Undo and accepted refreshes preserve company columns and review order; intentional scope or column-count changes can reset layout. |
