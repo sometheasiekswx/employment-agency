@@ -19,7 +19,18 @@
 
 </div>
 
-Employment Agency runs in your browser on your computer. Paste an advert, compare requirements with your experience and review the gaps before you apply. Importing a resume and drafting locally need no account, AI subscription or API key.
+Employment Agency is a local job search and application tracker for **job seekers**. It runs in your browser on your computer. Importing a resume, comparing a pasted advert and drafting documents locally need no account, AI subscription or API key.
+
+## What it does and what it doesn't do
+
+| It helps you | Where it stops |
+| --- | --- |
+| Collect jobs from adverts, links and [supported sources](docs/running-locally.md#find-new-jobs) you choose | It isn't a recruitment agency, an employer job board or a background search service. It doesn't cover every vacancy or get around sign-ins. |
+| Compare requirements with experience you confirm and see gaps | Text matches don't verify qualifications, work rights or sponsorship. There is no ATS score or guarantee of an interview. |
+| Draft a CV and cover letter, edit them and keep a history of the versions you used | It won't verify the truth of your resume or know what you sent elsewhere. Check each claim and record manual submissions yourself. |
+| Shortlist jobs, apply yourself or start [optional assisted submission](docs/apply-for-me.md) | Saving and drafting send nothing to employers. Starting **Apply for me** on a configured local installation authorizes disclosure and submission for the selected roles. Unsupported sites can require your help. |
+
+Your career folder contains personal data. Keep it private and back it up. Online discovery contacts external services. Review [data boundaries and permissions](SECURITY.md) before connecting tools.
 
 **Try it in one tab.** Open the [demo](https://employment-agency-demo.vercel.app/discover/), choose a role, check **Career evidence**, then choose **Apply later** and open **To apply**. Use the sample profile. New drafts disappear on reload, while shortlist choices can persist in this browser. [Demo privacy and recordings](docs/demo.md)
 
@@ -44,32 +55,23 @@ Your software folder holds the app. Your **private career workspace** holds your
 
 ### Install the published release
 
-Open a terminal outside any checkout. Pick your platform and run each line in order, stopping on errors. These commands install [v0.10.0](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) in a separate environment. Pip verifies the wheel against the release SHA-256. It includes the interface from that tag. [See what changed since release](CHANGELOG.md#unreleased).
+For a **new workspace**, open [run_release.py](run_release.py) and select **Download raw file**. Save it as `run_release.py` in Downloads. You can inspect the script before running it. Open a terminal and use the command for your platform.
 
 **macOS or Linux**
 
 ```sh
-python3 -m venv "$HOME/EmploymentAgency/v0.10.0/.venv"
-cd "$HOME/EmploymentAgency/v0.10.0"
-.venv/bin/python -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
-.venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" init
-.venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
+python3 -I "$HOME/Downloads/run_release.py"
 ```
 
-<details>
-<summary><strong>Windows PowerShell</strong></summary>
+**Windows PowerShell**
 
 ```powershell
-py -3 -m venv "$HOME\EmploymentAgency\v0.10.0\.venv"
-cd "$HOME\EmploymentAgency\v0.10.0"
-.\.venv\Scripts\python.exe -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
-.\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" init
-.\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" serve
+py -3 -I "$HOME\Downloads\run_release.py"
 ```
 
-</details>
+The first run installs the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. The wheel has the interface from that tag. [See what changed since release](CHANGELOG.md#unreleased).
 
-Continue to [your first draft](#your-first-draft). To return later, repeat just the `cd` and `serve` lines. [Other wheels and manual setup](docs/running-locally.md#install-a-release-wheel)
+Open the address printed in the terminal and follow [your first draft](#your-first-draft). **Repeat the same command to return.** The launcher keeps its own workspace path. [Choose another location, recover or install manually](docs/running-locally.md#install-a-release-wheel)
 
 <a id="quickstart"></a>
 
@@ -93,6 +95,8 @@ py -3 start.py --workspace "$HOME\Documents\my-career-workspace"
 ```
 
 </details>
+
+If setup is interrupted, fix the reported problem and repeat the same command. Completed steps with unchanged inputs are reused. [Recover a damaged environment](docs/running-locally.md#resume-or-repair-source-setup)
 
 Use `python3 start.py --check` to check prerequisites before installation. On Windows replace `python3` with `py -3`. [Build steps and troubleshooting](docs/running-locally.md#install-from-source) · [Before and after, with reproducible checks](docs/first-run.md)
 

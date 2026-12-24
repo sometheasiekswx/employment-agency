@@ -40,7 +40,7 @@ The first check reports tool versions. The second runs the [source installation]
 | `employment_agency/server.py`, `hosted.py` | Local/hosted HTTP boundaries and shared frontend assets |
 | `frontend/out/`, `employment_agency/web/` | Generated static export and packaged copy, both ignored by Git |
 | `tests/` | Python contracts and production-export browser workflows |
-| `start.py`, `examples/` | Source setup, fictional inputs and runnable CLI example |
+| `run_release.py`, `start.py`, `examples/` | Standalone release launcher, source setup and runnable examples |
 | `scripts/`, `.github/workflows/` | Research hooks, demo packaging, verification and CI |
 | `mobile/`, `supabase/` | Optional native clients and hosted storage schema |
 | `docs/`, `tasks/` | User guides and decisions, then historical plans and receipts |
@@ -55,6 +55,7 @@ Run from the checkout after [setup](#first-checkout). In PowerShell replace `.ve
 | --- | --- |
 | Documentation links | `python3 -m unittest discover -s tests -p test_docs.py -v` |
 | Launcher or CLI | `.venv/bin/python -m unittest discover -s tests -p test_start.py -v` and repeat with `test_cli.py` |
+| Published release launcher | `python3 tests/check_release_launcher.py` on Linux or macOS. Downloads the pinned wheel in a temporary home and checks the running app twice. |
 | Agent connection check | `.venv/bin/python -m unittest discover -s tests -p test_company_avoid.py -k agent_connection -v` |
 | Career, search or application components | `npm --prefix frontend test -- src/features/search` (substitute your feature directory) |
 | First-run UI | Rebuild, then [run the browser check below](#browser-checks) with `--first-run` |
@@ -165,3 +166,21 @@ Both Python servers allow exact hashes of Next's generated inline bootstrap scri
 Do not format or hand-edit `frontend/out/` or `employment_agency/web/`. Whitespace changes in generated HTML can break React hydration even when the page still appears to load. The repository's `.prettierignore` excludes generated output. If it has been changed, rebuild with `npm --prefix frontend run build`; edit the TSX/CSS sources instead.
 
 Legacy JSON workspaces use schema 2. Current local SQLite databases use schema 7. Git snapshots use schema 3. Portable SQLite exports use schema 4, and schema 3 exports still restore. Export the existing workspace, restore it to a disposable folder and test the candidate there before switching the installed build. Keep the previous wheel and commit for recovery. [Workspace migration and recovery](docs/running-locally.md#sqlite-workspaces-and-backups)
+
+## Repository administration
+
+These settings belong to the public repository and are independent of installation and pull requests. Only maintainers with repository administration access should change them. Use the **About** gear to add the search topics from [project metadata](pyproject.toml). In **Settings → Advanced Security**, enable **Private vulnerability reporting**. Keep the [private contact instructions](SECURITY.md#report-a-security-concern) available even when the GitHub form is enabled.
+
+The equivalent GitHub CLI commands add topics without dropping unrelated ones and enable the private form. They don't send a report.
+
+```sh
+gh repo edit sometheasiekswx/employment-agency --add-topic job-search,job-application-tracker,resume-builder,cover-letter,local-first,ai-agents
+gh api --method PUT repos/sometheasiekswx/employment-agency/private-vulnerability-reporting
+```
+
+Read back both settings with the following commands. Check that all six topics are present and `enabled` is true. Package keywords alone do not change the Topics field on GitHub.
+
+```sh
+gh api repos/sometheasiekswx/employment-agency/topics
+gh api repos/sometheasiekswx/employment-agency/private-vulnerability-reporting
+```

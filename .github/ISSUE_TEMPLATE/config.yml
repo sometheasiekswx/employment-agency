@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security concern privately
+    url: https://github.com/sometheasiekswx/employment-agency/blob/main/SECURITY.md#report-a-security-concern
+    about: Find the private reporting options. Keep vulnerability details out of public issues.

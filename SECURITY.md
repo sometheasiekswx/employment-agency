@@ -12,10 +12,14 @@ No application telemetry or scheduler is included. Remote exposure, new external
 
 ## Report a security concern
 
-Use **Security → Report a vulnerability** on GitHub when available. If that option is missing, use the public contact on the [maintainer’s GitHub profile](https://github.com/sometheasiekswx) to arrange a private report. Keep details out of public issues and PRs. Include the affected version and a minimal fictional reproduction. Never send personal records, access tokens or workspace exports.
+Keep vulnerability details out of public issues, pull requests, logs and screenshots.
+
+1. If GitHub offers **Report a vulnerability** under [Security](https://github.com/sometheasiekswx/employment-agency/security), use that private form.
+2. If the button is missing, open the [maintainer’s public GitHub record](https://api.github.com/users/sometheasiekswx) and find the `email` field. You can also run `gh api users/sometheasiekswx --jq .email`. Send a private email with the subject **Employment Agency security contact** asking where to send a confidential report. Leave the technical details out of this first message. If the field is empty, ask for a private channel without disclosing the issue.
+
+Once a private channel is established, include the affected version or commit, platform, impact and a minimal fictional reproduction. Exclude personal records, access tokens and workspace exports. A published contact confirms where to request a channel. It does not establish response times or guarantee delivery.
 
 ## Local data and integrations
-
 
 New local workspaces use SQLite database schema 7. The live database is ignored by Git; the app publishes a schema-3 readable snapshot and verifies it before restore. Legacy JSON schema-2 workspaces remain supported with fewer capabilities. Both keep local provider permissions outside portable records. Workspace switching is refused during preparation, delivery or connected application work; a successful switch closes discovery and rotates the browser mutation token, rejecting writes from an old tab. The software checkout itself cannot be selected as a personal workspace; choose an external directory or the ignored `workspace/` subfolder. Application paths reject traversal and symlink components. Named document routes check registered manifests and file hashes before serving bytes.
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [Download one file and run the published wheel](README.md#install-the-published-release) without a checkout or Node.js. Source setup resumes completed steps after an interruption. [Repair](docs/running-locally.md#resume-or-repair-source-setup) preserves a damaged environment before rebuilding.
 - [Run the source checkout](README.md#set-up-once) with one Python command, check prerequisites or verify a fictional draft. Empty local workspaces now link directly to experience, name, search preferences and job entry. The published v0.10.0 wheel predates these changes.
 - CLI actions, state and export no longer create an empty fallback when a workspace is missing. Use `--workspace PATH` before the command. Common invalid action inputs, existing backup filenames and busy ports now explain how to recover. A [read-only connection check](docs/agents.md#check-a-running-app) verifies a running local app.
 - Searches and applications accept pay that crosses a private minimum. Comparable fixed base pay passes each workspace and profile minimum when its lower bound meets it or its upper bound exceeds it, so a range starting below the minimum can now appear in Jobs, research shortlists and preparation. An "up to" amount must exceed the minimum. Such roles carry the non-blocking note "Pay may start below private minimum" in role details, search results and agent context. The bundled guide's fingerprint changes, so start new research tasks after upgrading.

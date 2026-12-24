@@ -2,9 +2,12 @@
 
 This public repository holds the application. Career data lives in a separate private workspace and never belongs here. Read [CONTRIBUTING.md](CONTRIBUTING.md) before changing code.
 
+Employment Agency helps a job seeker collect listings, compare requirements with confirmed experience, prepare documents and track outcomes. It does not act as a recruiter, run a continuous job search, verify work rights or predict hiring outcomes. [Capabilities and limits](README.md#what-it-does-and-what-it-doesnt-do)
+
 ## Choose the task before opening data
 
 - **Try the app or check an installation.** From the root of a fresh checkout use Python 3.11+ and Node.js 24+ with npm. Run `python3 start.py --check`, then `python3 start.py --smoke` (PowerShell uses `py -3`). Setup installs packages in this checkout. The [example](examples/first_draft.py) creates its own temporary configuration and workspace, verifies a fictional CV and letter and exits. Report the JSON or the first failing step. No user folder, login or employer contact is needed.
+- **Recover an interrupted source install.** Fix the cause and repeat the same command. The launcher reuses completed steps. For a damaged environment, read [repair instructions](docs/running-locally.md#resume-or-repair-source-setup) before moving it. Never delete a workspace or a working installation to retry.
 - **Set up a new installation.** Use the [local setup steps](docs/agents.md#start-a-new-workspace) on the user's computer with their chosen new folder. A remote agent's loopback server is on the remote machine.
 - **Help with a real search.** Get the intended private path and the user's task. Read that workspace's instructions if present. If the app is running, use the [connection check](docs/agents.md#check-a-running-app) and the protected API. If it is stopped, use the [CLI](docs/agents.md#copyable-cli-cookbook) with an explicit `--workspace` before the command. Stop on a mismatch, lock or missing state. Never initialize a replacement folder to work around a failed check.
 - **Change the software.** Read [First checkout](CONTRIBUTING.md#first-checkout), use fictional data and run the [relevant checks](CONTRIBUTING.md#setup-and-checks). Keep rules in `employment_agency/service.py`, screens in `frontend/src/features/` and tests beside the feature or under `tests/`. Edit source, never generated web assets, real workspaces or snapshots. Report tests run, skipped checks and remaining risks.
