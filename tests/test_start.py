@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import start
+import run_release
 
 
 class SourceLauncher(unittest.TestCase):
@@ -74,4 +75,101 @@ class SourceLauncher(unittest.TestCase):
             start.install('npm', 'new')
         self.assertIn('--ignore-scripts', run.call_args.args[0])
         self.assertFalse(stamp.exists())
+        self.assertFalse(self.career.exists())
+
+    def test_retry_resumes_only_completed_stages_with_matching_inputs_and_outputs(self):
+        env = self.checkout / '.venv'
+        env.mkdir()
+        (env / 'pyvenv.cfg').touch()
+        python = env / 'python'
+        python.touch()
+        stamp = env / 'agency-build'
+        pending = env / 'agency-installing'
+        modules = self.checkout / 'frontend/node_modules'
+        next_cli = modules / 'next/dist/bin/next'
+        next_cli.parent.mkdir(parents=True)
+        index = self.checkout / 'index.html'
+        completed = subprocess.CompletedProcess([], 0)
+        steps = []
+
+        def install_part(command, **kwargs):
+            if '-c' in command:
+                return completed
+            part = 'pip' if 'pip' in command else 'npm' if 'ci' in command else 'build'
+            steps.append(part)
+            if part == fail:
+                raise subprocess.CalledProcessError(1, command)
+            if part == 'npm':
+                (modules / '.package-lock.json').touch()
+                next_cli.touch()
+            if part == 'build':
+                index.touch()
+            return completed
+
+        with patch.multiple(start, ENV=env, PYTHON=python, STAMP=stamp, INDEX=index), \
+                patch('subprocess.run', side_effect=install_part):
+            for fail, expected in [('build', ['npm', 'build']), ('pip', ['build', 'pip'])]:
+                steps.clear()
+                with self.assertRaises(subprocess.CalledProcessError):
+                    start.install('npm', 'first')
+                self.assertEqual(steps, expected)
+                self.assertFalse(stamp.exists())
+            fail = None
+            for signature, missing, expected in [
+                ('first', None, ['pip']),
+                ('first', index, ['build', 'pip']),
+                ('first', next_cli, ['npm', 'build', 'pip']),
+                ('changed', None, ['npm', 'build', 'pip']),
+            ]:
+                steps.clear()
+                if missing:
+                    missing.unlink()
+                start.install('npm', signature)
+                self.assertEqual(steps, expected)
+                self.assertEqual(stamp.read_text(), signature)
+                self.assertFalse(pending.exists())
+                pending.write_text('pip first')
+
+    def test_explicit_repair_preserves_the_entire_environment_and_avoids_workspace(self):
+        env = self.checkout / '.venv'
+        env.mkdir()
+        (env / 'keep').write_text('before')
+        with patch.object(start, 'ENV', env), patch.object(sys, 'argv', ['start.py', '--repair']), \
+                patch.object(start, 'prerequisites', return_value='npm'), \
+                patch.object(start, 'build_signature', return_value='new'), patch.object(start, 'install') as install:
+            start.main()
+        install.assert_called_once_with('npm', 'new')
+        self.assertFalse(env.exists())
+        self.assertEqual([p.read_text() for p in self.checkout.glob('.venv-recovery-*/.venv/keep')], ['before'])
+        self.assertFalse(self.career.exists())
+
+    def test_release_refuses_unrelated_files_before_installation(self):
+        self.career.mkdir()
+        (self.career / 'note').write_text('unchanged')
+        with patch('subprocess.run') as run, self.assertRaisesRegex(ValueError, 'new, empty'):
+            run_release.launch(self.root, self.career, 8766)
+        run.assert_not_called()
+        self.assertEqual((self.career / 'note').read_text(), 'unchanged')
+        self.assertFalse((self.root / 'EmploymentAgency').exists())
+
+    def test_release_requires_hash_and_retries_failed_pip_before_creating_data(self):
+        failure = subprocess.CalledProcessError(1, 'pip')
+        with patch('subprocess.run', side_effect=[None, failure, None, failure]) as run:
+            for _ in range(2):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    run_release.launch(self.root, self.career, 8766)
+                self.assertFalse(self.career.exists())
+                self.assertIn('-I', run.call_args.args[0])
+                self.assertRegex(run.call_args.args[0][-1], r'\.whl#sha256=[0-9a-f]{64}$')
+        self.assertEqual(run.call_count, 4)
+
+    def test_release_will_not_replace_missing_or_different_data(self):
+        root = self.root / 'EmploymentAgency' / f'launcher-{run_release.VERSION}'
+        root.mkdir(parents=True)
+        (root / 'launcher').write_text(run_release.VERSION)
+        (root / 'workspace').write_text(str(self.career), encoding='utf-8')
+        for workspace in (None, self.root / 'different'):
+            with patch('subprocess.run') as run, self.assertRaisesRegex(ValueError, 'missing or different'):
+                run_release.launch(self.root, workspace, 8766)
+            run.assert_not_called()
         self.assertFalse(self.career.exists())

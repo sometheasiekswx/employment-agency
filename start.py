@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent
 ENV = ROOT / '.venv'
@@ -58,17 +59,50 @@ def install(npm, signature):
 
     if ENV.is_symlink():
         raise ValueError('Use a checkout with a local .venv directory, not a link.')
+    pending = ENV / 'agency-installing'
+    if pending.is_symlink() or STAMP.is_symlink():
+        raise ValueError('Check the setup files in .venv. They must not be links.')
     if not ENV.exists():
+        ENV.mkdir()
+        pending.write_text('venv', encoding='ascii')
+    checkpoint = pending.read_text(encoding='ascii') if pending.is_file() else ''
+    if checkpoint == 'venv':
         step('1/4 Creating .venv', sys.executable, '-m', 'venv', ENV)
     if (not (ENV / 'pyvenv.cfg').is_file() or not PYTHON.is_file()
             or subprocess.run([PYTHON, '-c', 'import sys; sys.exit(sys.version_info < (3, 11) or sys.prefix == sys.base_prefix)']).returncode):
-        raise ValueError('Invalid .venv. Keep it for recovery and use a fresh checkout with Python 3.11+.')
+        raise ValueError('Invalid .venv. Stop the app and use start.py --repair to preserve it and rebuild here.')
     STAMP.unlink(missing_ok=True)
-    step('2/4 Installing pinned frontend packages', npm, '--prefix', 'frontend', 'ci', '--ignore-scripts')
-    step('3/4 Building the browser app', npm, '--prefix', 'frontend', 'run', 'build')
+    # Only skip work that succeeded in this interrupted setup with the same inputs.
+    modules = ROOT / 'frontend/node_modules'
+    deps_ready = (checkpoint in (f'build {signature}', f'pip {signature}')
+                  and (modules / '.package-lock.json').is_file()
+                  and (modules / 'next/dist/bin/next').is_file())
+    web_ready = deps_ready and checkpoint == f'pip {signature}' and INDEX.is_file()
+    if not deps_ready:
+        pending.write_text('npm', encoding='ascii')
+        step('2/4 Installing pinned frontend packages', npm, '--prefix', 'frontend', 'ci', '--ignore-scripts')
+    if not web_ready:
+        pending.write_text(f'build {signature}', encoding='ascii')
+        step('3/4 Building the browser app', npm, '--prefix', 'frontend', 'run', 'build')
+        if not INDEX.is_file():
+            raise ValueError('The build did not produce the local site. Check the frontend build and retry.')
+    pending.write_text(f'pip {signature}', encoding='ascii')
     step('4/4 Installing Python packages', PYTHON, '-m', 'pip', 'install', '.')
     STAMP.write_text(signature, encoding='ascii')
+    pending.unlink()
     log('Setup complete. The app uses .venv and the local frontend build.')
+
+
+def preserve_environment():
+    """Explicit repair only. Preserve every old file, even for an incomplete venv."""
+    if ENV.is_symlink() or (ENV.exists() and not ENV.is_dir()):
+        raise ValueError('Refusing to move a link or file. Check the .venv path.')
+    if Path(sys.prefix).resolve() == ENV.resolve():
+        raise ValueError('Deactivate the environment and run --repair with a system Python.')
+    if ENV.exists():
+        backup = Path(tempfile.mkdtemp(prefix='.venv-recovery-', dir=ROOT)) / '.venv'
+        ENV.rename(backup)
+        log(f'Previous environment preserved in {backup}')
 
 
 def workspace_path(value):
@@ -94,6 +128,7 @@ def main():
     mode.add_argument('--workspace', metavar='FOLDER', help='Create or reopen a private SQLite workspace and serve it')
     mode.add_argument('--check', action='store_true', help='Check source prerequisites without installing or opening data')
     mode.add_argument('--setup', action='store_true', help='Install or rebuild .venv and the frontend without opening data')
+    mode.add_argument('--repair', action='store_true', help='Move .venv aside and rebuild without opening career data')
     mode.add_argument('--smoke', action='store_true', help='Make and verify one fictional draft in a temporary workspace')
     parser.add_argument('--port', type=int, help='Local port with --workspace (default 8766, 0 picks a free port)')
     args = parser.parse_args()
@@ -107,12 +142,17 @@ def main():
             return
         path = workspace_path(args.workspace) if args.workspace is not None else None
         signature = build_signature()
-        if args.setup or not ENV.exists():
-            install(prerequisites(), signature)
+        if args.repair or args.setup or not ENV.exists() or (ENV / 'agency-installing').is_file():
+            npm = prerequisites()
+            if args.repair:
+                preserve_environment()
+            elif (ENV / 'agency-installing').is_file():
+                log('Resuming interrupted setup. Completed steps with unchanged inputs can be reused.')
+            install(npm, signature)
         elif (ENV.is_symlink() or not PYTHON.is_file() or not INDEX.is_file() or not STAMP.is_file()
               or STAMP.read_text(encoding='ascii') != signature):
             raise ValueError('Source changed or setup is incomplete. Stop the app and run start.py --setup with Python 3.11+.')
-        if args.setup:
+        if args.setup or args.repair:
             return
         if args.smoke:
             command = [PYTHON, 'examples/first_draft.py']
@@ -128,10 +168,12 @@ def main():
             os.execv(str(PYTHON), command)
         return subprocess.call(command, cwd=ROOT)
     except subprocess.CalledProcessError as exc:
-        parser.exit(2, f'Command failed ({exc.returncode}). See the error above and docs/running-locally.md#troubleshooting.\n')
+        parser.exit(2, f'Command failed ({exc.returncode}). Fix the error above and repeat the same command. '
+                    'See docs/running-locally.md#troubleshooting.\n')
     except (ValueError, OSError) as exc:
         parser.exit(2, f'Cannot start Employment Agency. {exc}\n')
     except KeyboardInterrupt:
+        log('Interrupted. Repeat the same command when ready.')
         return 130
 
 

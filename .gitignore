@@ -1,5 +1,6 @@
 .venv/
 .venv-next/
+.venv-recovery-*/
 __pycache__/
 *.pyc
 *.egg-info/

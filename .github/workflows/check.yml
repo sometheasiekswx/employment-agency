@@ -24,6 +24,9 @@ jobs:
       # export and installs into .venv. Keep the runner's separate install below.
       - name: Build from a clean checkout and verify a fictional draft
         run: python start.py --smoke
+      - name: Install the pinned release outside the checkout and reopen the same workspace
+        if: runner.os == 'Linux'
+        run: python tests/check_release_launcher.py
       - run: npm --prefix frontend audit --audit-level=moderate
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run lint
