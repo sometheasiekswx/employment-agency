@@ -103,8 +103,11 @@ Use `python3 start.py --check` to check prerequisites before installation. On Wi
 Open **[http://127.0.0.1:8766](http://127.0.0.1:8766)** and choose **Use this workspace** after checking the folder. Leave the terminal running. **Ctrl+C** stops the app. If the port is busy, append `--port 8767` and open the printed address. Use `127.0.0.1` exactly.
 
 1. **Career profile → Import resume**. Choose **Import for review**, then **Review master changes**. Confirm only accurate statements. Save your name and contact information under **Your details**.
-2. **Search preferences → Create your first profile**. Add target roles and locations, then **Save profile**.
-3. **Add opportunity → Paste an advert or add details manually**. Include the job title, advert, employer, location and source. Choose **Save job → View saved role → Prepare application**. Review the CV and cover letter. [Resolve missing evidence or eligibility](docs/getting-started.md)
+2. **Search preferences → Create your first profile**. Name it and add target roles and locations. Pasted adverts usually have unverified availability. If you want to draft while checks are open, select **Prepare drafts when eligibility or other checks need confirmation**. Choose **Save profile**.
+3. **Add opportunity → Paste an advert or add details manually**. Enter the title, advert, employer, location and source URL. Copy the advert’s **Requirements** one per line. Choose **Save job → View saved role**.
+4. **Prepare application** opens a draft. Review the CV and cover letter. Verify eligibility and availability before applying.
+
+**Button disabled?** Check **Career evidence** and **Listing details** first. You need matching confirmed experience. With the default settings, unknowns and missing evidence can each block a draft. [Review the options and reopen the saved role](docs/getting-started.md#if-prepare-application-is-disabled).
 
 Drafting sends nothing. **Apply for me** authorizes a configured agent to prepare and submit for the selected roles. [Understand the permissions](docs/apply-for-me.md) before starting it.
 
@@ -120,7 +123,9 @@ first failing step. Use only the disposable fictional example. Do not open
 my career data, connect providers, research employers or submit anything.
 ```
 
-**Already installed, including from a wheel?** Start the local app. Use the [read-only connection check](docs/agents.md#check-a-running-app) first. For a real search, choose your profile and use **Jobs → Copy AI research prompt**. It includes your local connection and the matching research guide. Share it only with a trusted agent on the same machine. [Agent workflow and limits](docs/agents.md#research-five-companies)
+**Want the agent to set up your own workspace?** Use the [local installation prompt](docs/agents.md#start-a-new-workspace) with your chosen folder.
+
+**Already installed, including from a wheel?** Start the local app and run the [read-only connection check](docs/agents.md#check-a-running-app). For a real search, choose your profile and use **Jobs → Copy AI research prompt**. It includes your local connection and the matching research guide. Share it only with a trusted agent on the same machine. [Agent workflow and limits](docs/agents.md#research-five-companies)
 
 ### Enable the Codex job research gate
 

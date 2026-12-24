@@ -55,6 +55,7 @@ Run from the checkout after [setup](#first-checkout). In PowerShell replace `.ve
 | --- | --- |
 | Documentation links | `python3 -m unittest discover -s tests -p test_docs.py -v` |
 | Launcher or CLI | `.venv/bin/python -m unittest discover -s tests -p test_start.py -v` and repeat with `test_cli.py` |
+| Agent connection check | `.venv/bin/python -m unittest discover -s tests -p test_company_avoid.py -k agent_connection -v` |
 | Career, search or application components | `npm --prefix frontend test -- src/features/search` (substitute your feature directory) |
 | First-run UI | Rebuild, then [run the browser check below](#browser-checks) with `--first-run` |
 | Storage or document versions | `.venv/bin/python -m unittest discover -s tests -p 'test_sqlite*.py' -v` and [wheel checks](#builds-and-hosted-releases) |

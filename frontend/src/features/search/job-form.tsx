@@ -70,7 +70,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
         onSaved?.();
       }}
     >
-      {!job && <p>Enter a title and paste the advert. Add the employer, location and source if known.</p>}
+      {!job && <p>Enter a title and paste the advert. Add the employer, location and source URL if known. Copy requirements into separate lines below so you can check them against your experience.</p>}
       <Field
         label="Job title"
         name="title"

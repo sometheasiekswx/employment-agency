@@ -33,7 +33,7 @@ import { useNotifications } from "@/components/notification-center";
 import { Action } from "@/components/controls";
 import { useDraft } from "@/components/unsaved";
 import { displayDate, safeUrl } from "@/lib/format";
-import type { Application, Fact, RankedJob } from "@/lib/models";
+import type { Application, Fact, Match, Profile, RankedJob } from "@/lib/models";
 import {
   advertisedSalary,
   remainingEvidenceGaps,
@@ -153,6 +153,7 @@ interface InspectorProps {
   pendingRestricted?: boolean;
   pendingCapacity?: string;
   row: RankedJob;
+  profile?: Profile;
   recommendation?: string;
   application?: Application;
   facts: Fact[];
@@ -229,8 +230,28 @@ function CopyJobReference({ job }: { job: RankedJob["job"] }) {
   );
 }
 
+function PreparationHelp({ match, profile }: { match: Match; profile?: Profile }) {
+  if (match.hard_conflicts.length) return match.hard_conflicts[0];
+  if (match.fact_ids?.length === 0)
+    return <>No matching confirmed experience. Review the requirements and your{" "}
+      <Link href="/career/#import-resume">Career profile</Link>.</>;
+  const missing = match.stretch && !profile?.include_stretch;
+  const unresolved = match.unknowns.length > 0 && !profile?.include_unknown;
+  return (
+    <>
+      {missing && <>Check the requirements and your evidence, or choose “Include stretch roles with missing evidence”. </>}
+      {unresolved && <>{match.unknowns[0]}. To draft while checks are open, choose “Prepare drafts when eligibility or other checks need confirmation”. </>}
+      <Link href="/search/#search-profiles">
+        {profile ? `Edit ${profile.name}` : "Review search preferences"}
+      </Link>
+      {" "}and save the profile. Verify eligibility before applying.
+    </>
+  );
+}
+
 export function OpportunityInspector({
   row,
+  profile,
   recommendation,
   application,
   facts,
@@ -706,9 +727,7 @@ export function OpportunityInspector({
     </p>
   ) : rankingCurrent && !match.eligible_for_preparation ? (
     <p className="discover-preparation-note">
-      {match.hard_conflicts[0] || (
-        <>Review role requirements or <Link href="/search/">search preferences</Link> before preparing a draft.</>
-      )}
+      <PreparationHelp match={match} profile={profile} />
     </p>
   ) : null);
   const content = (

@@ -78,6 +78,17 @@ class ActionInput(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn('Invalid action JSON at line 1, column 1', result.stderr)
 
+    def test_repeat_export_protects_backup_and_explains_recovery(self):
+        destination = self.root / 'private backup.zip'
+        self.run_cli('export', destination, check=True)
+        original = destination.read_bytes()
+        result = self.run_cli('export', destination)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('Use a new ZIP filename', result.stderr)
+        self.assertNotIn('Traceback', result.stderr)
+        self.assertEqual(destination.read_bytes(), original)
+        self.run_cli('export', self.root / 'second.zip', check=True)
+
     def test_invalid_operation_payload_explains_what_to_fix(self):
         for operation, expected in [('job', 'Title and job description required'), ('rank', 'profile_id')]:
             with self.subTest(operation=operation):

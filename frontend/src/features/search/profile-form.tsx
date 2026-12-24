@@ -174,6 +174,7 @@ export function ProfileForm({ profile }: { profile?: Profile }) {
         name="include_unknown"
         defaultChecked={profile?.include_unknown}
       />
+      <p>Manually pasted adverts usually have unverified availability. The last option lets you draft while you check. Verify eligibility and availability before applying.</p>
       <button>Save profile</button>
     </Form>
   );

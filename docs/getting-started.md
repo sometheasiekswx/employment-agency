@@ -24,9 +24,9 @@ If you edit the master file later, return to **Review master changes**. Reconcil
 
 ## 3. Choose roles and locations
 
-Open **Search preferences**. In **Create your first profile**, give it a name and enter target roles and locations in priority order. Separate locations with commas or new lines. Choose **Remote** or **Hybrid** under **Work arrangements**. Record only work rights and sponsorship details you can confirm, then click **Save profile**.
+Open **Search preferences**. In **Create your first profile**, give it a name and enter target roles and locations in priority order. Separate locations with commas or new lines. Add work arrangements only if you have a preference. Record only work rights and sponsorship details you can confirm.
 
-**Required matches** controls which preference conflicts block draft preparation. **Prepare drafts when eligibility or other checks need confirmation** allows unresolved checks on a draft that meets the other preparation requirements. Verify eligibility before applying. You can keep several profiles and choose the active one.
+**Required matches** controls which preference conflicts block draft preparation. Manual adverts usually have unverified availability. If you want to draft while you check them, select **Prepare drafts when eligibility or other checks need confirmation**. You can leave **Include stretch roles with missing evidence** off for roles where you can support every listed requirement. Click **Save profile**. You can keep several profiles and choose the active one.
 
 The location list in **Settings → Workspace files** organises application documents. The active **search profile** determines job matching.
 
@@ -39,7 +39,7 @@ Choose the route that matches the information you have:
 | A public careers page or several URLs | **Find new jobs**; supply HTTPS URLs, review source outcomes and any partial results. |
 | A supported employer board or remote feed | Register it under **Live sources**, then select it in **Find new jobs**. Board identifiers are explained in [local discovery](running-locally.md#find-new-jobs). |
 | One listing with JobPosting structured data | **Add opportunity → Import URL**. If the site cannot be imported, paste the advert manually. |
-| Advert text, a blocked site or an unsupported listing | **Add opportunity → Paste an advert or add details manually**. Enter a job title and the advert. Add the employer, exact location and source URL when known. Choose **Save job → View saved role**. |
+| Advert text, a blocked site or an unsupported listing | **Add opportunity → Paste an advert or add details manually**. Enter the title, advert, employer, exact location and source URL when known. Copy the requirements into **Requirements**, one per line. Choose **Save job → View saved role**. |
 | An external coding agent researching companies | Follow the [agent workflow and Codex gate](agents.md#enable-the-codex-job-research-gate), including the cooldown lookup before each search. |
 
 The app searches the sources you supply. String reads public pages and can render JavaScript. When its free allowance is exhausted, Firecrawl can check up to two pages. Sources requiring sign-in or manual review appear in the search results with their status. [Local discovery](running-locally.md#find-new-jobs)
@@ -51,6 +51,19 @@ Open **Opportunities → Jobs** to compare imported roles by hiring employer. Wh
 Open a role and choose **Prepare application**. The CV opens in the role workspace. Review both the CV and cover letter, including your contact details, role, employer, factual claims and formatting. You can download PDFs or edit the available document version. [Document editing and validation](document-editor.md)
 
 Preparing a new draft creates a version. **History** retains previous versions; a recorded submitted version remains immutable. Removing a role moves it to **Applications → Removed**, where you can restore it with its records.
+
+### If Prepare application is disabled
+
+Read **Career evidence** and **Listing details** on the saved role. Several checks can apply at once.
+
+| What you see | What to do |
+| --- | --- |
+| Preparation is blocked | Check required preferences, deadlines, work rights and prior applications. A confirmed conflict blocks preparation even with both optional settings on. |
+| No matching confirmed experience | Review your Career profile and confirm only true, relevant experience. The draft needs at least one matching fact. |
+| No requirements or a gap in the evidence | Check the advert and your facts. If you want to consider partial matches, **Include stretch roles with missing evidence** permits those drafts. Keep gaps visible. |
+| Work rights, availability or another check is unresolved | Leave unknown details unconfirmed. To review a draft in the meantime, choose **Prepare drafts when eligibility or other checks need confirmation**. Verify all open checks before applying. |
+
+To change either option, follow the profile link on the role or open **Search preferences → Edit** for the active profile. Choose **Save profile**, then return to **Opportunities → Jobs** and open the same role. There is no need to add it again.
 
 ## 6. Apply and record what happened
 

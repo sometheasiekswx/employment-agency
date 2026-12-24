@@ -119,7 +119,7 @@ python3 -m venv .venv-next
 
 Build the frontend before installing from source. Both `.venv` and `.venv-next` are ignored by this repository. `python -m employment_agency` from the checkout imports that checkout's code. To test an installed build, invoke its installed interpreter from outside source checkouts.
 
-Before opening real data with a new release, stop the old app and export using its exact build and interpreter. Restore the archive to a **new** directory and test the candidate on that copy. If both builds are installed packages, run the following from a recovery folder outside either source checkout. If the old app ran from source, export from the original source revision with its original interpreter.
+Before opening real data with a new release, stop the old app and export using its exact build and interpreter. Use a fresh ZIP filename for every backup. If you see `Export destination exists`, the existing file is intact. Choose another name and run the export again. Restore the archive to a **new** directory and test the candidate on that copy. If both builds are installed packages, run the following from a recovery folder outside either source checkout. If the old app ran from source, export from the original source revision with its original interpreter.
 
 ```sh
 "/absolute/path/to/old-install/.venv/bin/python" -m employment_agency --workspace "/absolute/path/to/private-workspace" export "/absolute/path/to/backup.zip"

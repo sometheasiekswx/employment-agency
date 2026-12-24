@@ -197,7 +197,10 @@ def main(argv=None):
         elif a.command == "state":
             sys.stdout.buffer.write(encode(service.state()))
         elif a.command == "export":
-            print(w.export(a.destination))
+            try:
+                print(w.export(a.destination))
+            except (ValueError, OSError) as exc:
+                p.exit(2, f'Backup not created: {exc}. Use a new ZIP filename in a writable, private folder.\n')
         else:
             try:
                 result = service.action(a.operation, body)

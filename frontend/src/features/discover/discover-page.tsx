@@ -2222,6 +2222,7 @@ export function DiscoverPage() {
           animateInteractions={animateInteractions}
           motionRevision={motionRevision}
           row={selected}
+          profile={profile}
           recommendation={groups.find(({ picks }) => picks.has(selected.job.id))?.picks.get(selected.job.id)}
           application={selectedApplication}
           panel={panel}

@@ -1,6 +1,6 @@
 # From a clean checkout to a first draft
 
-[Watch the 35-second walkthrough](media/first-run.mp4) · [Install](../README.md#run-locally) · [Repeat the browser check](../CONTRIBUTING.md#browser-checks)
+[Watch the 40-second walkthrough](media/first-run.mp4) · [Install](../README.md#run-locally) · [Repeat the browser check](../CONTRIBUTING.md#browser-checks)
 
 The same task was tested from the [previous checkout](https://github.com/sometheasiekswx/employment-agency/tree/b4c5421c4c4bdc96d14fdd6ed1b0b3454c13204e) and the revised source on Linux. Each run used an empty installation directory, a new SQLite workspace and separate local configuration. The measurements below count commands a person enters, including cloning and entering the checkout.
 
@@ -9,8 +9,10 @@ The same task was tested from the [previous checkout](https://github.com/somethe
 | Start a new personal workspace | 8 commands across two README sections | 3 commands in one block, or 1 inside the checkout |
 | Return to the same workspace | Run the underlying CLI in the correct environment | Repeat the same launcher command. It reuses a completed build. |
 | Start on the empty Jobs board | One suggested action, **Add opportunities** | Three links for experience, search profile and job entry, with the next incomplete step highlighted |
+| Understand a disabled **Prepare application** button on a pasted job | Generic suggestion to review requirements or preferences | The role names the open check and relevant option and links to the active profile |
 | Try drafting without personal data | Manually supply operation payloads and IDs or seed the full demo | One `--smoke` command verifies two PDFs in a temporary folder |
 | Run an unscoped company lookup with no selected or default workspace | Could create an empty workspace and return no cooldowns | Exits with status 2 and asks for `--workspace PATH`. [Regression test](../tests/test_cli.py) |
+| Export to an existing backup filename | Protected the file but printed a traceback | Asks for a new name, leaves the original ZIP unchanged and supports a fresh export. [Regression test](../tests/test_cli.py) |
 
 The [old instructions](https://github.com/sometheasiekswx/employment-agency/blob/b4c5421c4c4bdc96d14fdd6ed1b0b3454c13204e/README.md#run-locally) required clone, change directory, virtual environment, npm install, build, pip install, initialize, serve. The [launcher](../start.py) automates the last six operations and checks for stale inputs. The underlying build still takes time and needs network access on first install.
 
@@ -20,15 +22,18 @@ The [old instructions](https://github.com/sometheasiekswx/employment-agency/blob
 | --- | --- |
 | [![Empty Jobs board with an Add opportunities button](evidence/first-run-before.png)](evidence/first-run-before.png) | [![Three direct links with Add your experience highlighted](evidence/first-run-steps.png)](evidence/first-run-steps.png) |
 
-[Phone layout at 320 pixels](evidence/first-run-mobile.png) · [Open the resulting draft](evidence/first-run-draft.png)
+[Phone layout at 320 pixels](evidence/first-run-mobile.png) · [Why drafting is blocked](evidence/first-run-checks.png) · [Open the resulting draft](evidence/first-run-draft.png)
 
 ### Walkthrough transcript
 
 1. **0–5 s** · Check the private folder, choose **Use this workspace**, then **Add your experience**.
 2. **5–13 s** · Import the fictional resume, review and confirm the selected fact. Save the name and contact details for the CV.
-3. **13–21 s** · Return to Jobs. Choose roles and locations. Create a Toronto engineering profile and decide how to handle missing evidence and unknown eligibility.
-4. **21–30 s** · Open **Add a job**, paste a fictional advert, save it and choose **View saved role → Prepare application**.
-5. **30–35 s** · Inspect the CV. The role stays in Draft and still shows the employer and availability checks needed before applying.
+3. **13–20 s** · Return to Jobs. Create a Toronto engineering profile and keep both optional draft settings off.
+4. **20–27 s** · Choose **Add a job**. Enter the fictional advert, employer, location and URL. Enter `Python APIs` in **Requirements**, save and open the role.
+5. **27–33 s** · The role has unverified eligibility. Follow **Edit Software roles** and select **Prepare drafts when eligibility or other checks need confirmation**. Keep stretch roles off and save.
+6. **33–40 s** · Return to the same role and choose **Prepare application**. Review the CV. The role stays in Draft with eligibility unresolved and no submission.
+
+To repeat this by hand in a disposable workspace, save `Built Python APIs and automated integration tests.` in a plain text resume. Use [the fictional name, email and job](../examples/workflow.json) with target role `Engineer` and location `Toronto`. The CLI example sets its profile options up front. The browser test starts with the defaults and checks that the disabled button explains how to proceed.
 
 The recording uses the [Playwright scenario](../tests/first-run-browser.cjs) and [fictional inputs](../examples/workflow.json). The temporary workspace path belongs to the test. The video has reading pauses and captions, with the automated viewport resize cut out. The screenshot comparison uses the same 1280 × 820 viewport. The browser check blocks off-origin HTTP requests, tests keyboard activation and verifies one draft, a rendered PDF and zero submissions. It also runs Axe WCAG A/AA checks and checks page width on the checklist at 320 and 1280 pixels.
 

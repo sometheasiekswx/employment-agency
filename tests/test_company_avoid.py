@@ -8,6 +8,7 @@ import sys
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from unittest.mock import patch
@@ -296,6 +297,42 @@ class CompanyAvoid(unittest.TestCase):
                     })
                 finally:
                     restored.close()
+
+    def test_agent_connection_example_checks_path_and_guide_without_exposing_state(self):
+        self.seed_cooldown()
+        http = server(self.s, 0)
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+
+        def probe(path):
+            return subprocess.run([
+                sys.executable, 'examples/check_connection.py', '--port', str(http.server_port),
+                '--workspace', str(path),
+            ], capture_output=True, text=True, timeout=15)
+
+        try:
+            with patch.object(self.w, 'read', side_effect=AssertionError('Full workspace read')):
+                result = probe(self.w.path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(set(report), {'status', 'package_version', 'cooldowns'})
+                self.assertEqual((report['status'], report['cooldowns']), ('ok', 1))
+                wrong = probe(Path(self.w.path) / 'missing')
+                self.assertEqual(wrong.returncode, 2)
+                self.assertFalse(wrong.stdout)
+                self.assertNotIn(str(self.w.path), wrong.stderr)
+                original = self.s.action
+
+                def changed_guide(action, body):
+                    data = original(action, body)
+                    return {**data, 'text': 'changed'} if action == 'research-workflow' else data
+
+                with patch.object(self.s, 'action', changed_guide):
+                    self.assertEqual(probe(self.w.path).returncode, 2)
+        finally:
+            http.shutdown()
+            http.server_close()
+            thread.join()
 
     def test_local_get_returns_the_selected_workspace_without_loading_full_state(self):
         self.seed_cooldown()

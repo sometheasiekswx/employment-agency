@@ -3,6 +3,7 @@
 | Goal | Start here |
 | --- | --- |
 | Verify a clean source checkout without personal data | [Fictional first draft](#make-a-fictional-draft) |
+| Install and start a new private workspace | [Local installation prompt](#start-a-new-workspace) |
 | Use an installed app from Codex, Claude Code or another local agent | [Check a running app](#check-a-running-app) |
 | Research real jobs | [Company lookup](#companies-to-skip-before-research), then [research workflow](#research-five-companies) |
 | Prepare a draft or record a real outcome | [CLI cookbook](#copyable-cli-cookbook) · [Application journey](#application-journey-in-the-local-sqlite-workspace) |
@@ -18,11 +19,36 @@ From a fresh checkout run `python3 start.py --smoke` or `py -3 start.py --smoke`
 
 Exit code 0 and this JSON on standard output mean the example passed. Build logs go to standard error. Stop on a nonzero status and [resolve the first error](running-locally.md#troubleshooting). For an interactive sample, [open the CLI demo](demo.md#start-and-reopen).
 
+## Start a new workspace
+
+Use an agent with a terminal on your computer. Replace the placeholder with a new folder outside the software checkout.
+
+```text
+Set up https://github.com/sometheasiekswx/employment-agency locally in a
+fresh checkout. My new private workspace will be <ABSOLUTE PATH>.
+Read AGENTS.md and the README. Stop if that workspace already exists.
+Check prerequisites with python3 start.py --check. Run python3 start.py
+--smoke first. If it passes, launch python3 start.py --workspace "PATH"
+with my chosen path (Windows uses py -3). Leave the app running locally.
+Run examples/check_connection.py with the same --workspace and port.
+Report the local URL, check result and how to stop and reopen it. Leave
+the first workspace confirmation to me. Do not import any records, open
+other workspaces, enable integrations, research jobs or apply.
+```
+
 ## Check a running app
 
 The wheel includes the research guide. No checkout or hook installation is needed for this check. Use an agent on the same computer as the app with permission to read local workspace metadata. A cloud agent's loopback address points to its own machine. Never expose the private app publicly for an agent.
 
-Copy the path from **Settings → Workspace files** into this prompt. Change the port to match the terminal if needed.
+If you have the source checkout, run this from its root. Replace the path with the absolute path in **Settings → Workspace files**. On Windows use `py -3` instead of `python3`. For a different port, append `--port 8767` with the number printed by the server.
+
+```sh
+python3 examples/check_connection.py --workspace "$HOME/Documents/my-career-workspace"
+```
+
+The [standard-library check](../examples/check_connection.py) makes three local GET requests. A successful run prints JSON such as `{"status": "ok", "package_version": "0.10.0", "cooldowns": 0}`. Exit 2 means stop and check the local server, build, port and path. Comparing the guide with its reported digest checks consistency within that running app. It does not authenticate the server.
+
+**Without a checkout**, copy the expected path into this prompt. Change the port to match the terminal if needed.
 
 ```text
 Check my local Employment Agency connection. The expected workspace is
@@ -95,7 +121,14 @@ Prepare one new version after the user's review of the shortlist:
 {"profile_id":"ID_FROM_STATE","job_id":"ID_FROM_STATE"}
 ```
 
-These operations use the same validators as the UI. `local-package` means the app's built-in fact selection and rendering; it needs no model service. It generates a new draft, not a submission. `examples/workflow.json` contains separate sample payloads—do not submit the whole example object as one operation.
+These operations use the same validators as the UI. `local-package` uses the app's built-in fact selection and rendering and needs no model service. It creates a new draft. Use the separate payloads in [workflow.json](../examples/workflow.json) as examples. The [runnable version](../examples/first_draft.py) shows how to pass the returned IDs to the next operation.
+
+| CLI result | Next step |
+| --- | --- |
+| Missing workspace or lock | Verify the expected path. Stop the app or use its [running API](#when-the-local-server-is-running). Never initialize another workspace to make an error disappear. |
+| Invalid JSON or missing field | Pass one JSON object per action. Use `--input "path to file.json"`, then recheck required names and IDs in the same workspace. |
+| `eligible_for_preparation` is false in `rank` | Inspect `hard_conflicts`, `fact_ids`, `gaps` and `unknowns`. [Review the blockers](getting-started.md#if-prepare-application-is-disabled) with the user. Never loosen a profile or confirm personal facts on their behalf. |
+| A draft command stopped before returning a result | Inspect authorized application records first. Retrying after a successful write creates another version. |
 
 ### Write and check the cover letter
 

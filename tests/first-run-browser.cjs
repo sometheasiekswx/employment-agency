@@ -99,9 +99,10 @@ async function run() {
     await page.getByLabel("Target roles").fill("Engineer");
     await page.getByLabel("Locations in priority order").fill(sample.job.location);
     await hold();
-    await page.getByLabel("Include stretch roles").check();
-    await page.getByLabel("Prepare drafts when eligibility").check();
-    await hold();
+    const stretch = page.getByRole("checkbox", { name: /Include stretch roles/ });
+    const unknown = page.getByRole("checkbox", { name: /Prepare drafts when eligibility/ });
+    assert.equal(await stretch.isChecked(), false);
+    assert.equal(await unknown.isChecked(), false);
     await button("Save profile").click();
     await link("Add your first job").waitFor();
     await link("Opportunities").click();
@@ -115,6 +116,7 @@ async function run() {
     await page.getByLabel("Job title", { exact: true }).fill(sample.job.title);
     await page.getByLabel("Employer", { exact: true }).fill(sample.job.employer);
     await page.getByLabel("Exact location").fill(sample.job.location);
+    await page.getByLabel("Source URL", { exact: true }).fill(sample.job.url);
     await page.getByLabel("Paste the job advert").fill(sample.job.description);
     await page.getByLabel("Requirements —").fill(sample.job.requirements[0]);
     await hold();
@@ -122,7 +124,24 @@ async function run() {
     await link("View saved role").waitFor();
     await hold();
     await link("View saved role").click();
-    await button("Prepare application").waitFor();
+    const editProfile = link(`Edit ${sample.profile.name}`);
+    await editProfile.waitFor();
+    assert.equal(await button("Prepare application").isDisabled(), true);
+    const guidance = page.locator(".discover-preparation-note");
+    assert.match(await guidance.innerText(), /Prepare drafts when eligibility/);
+    assert.doesNotMatch(await guidance.innerText(), /Include stretch roles/);
+    await shot("draft-checks");
+    await hold(2400);
+    await editProfile.click();
+    await visible(page.getByRole("heading", { name: "Search profiles" }));
+    await unknown.check();
+    assert.equal(await stretch.isChecked(), false);
+    await hold();
+    const saved = page.waitForResponse(origin + "/api/profile");
+    await button("Save profile").click();
+    assert.ok((await saved).ok());
+    await link("Opportunities").click();
+    await button(`Assess ${sample.job.title} at ${sample.job.employer}`).click();
     await hold();
     await button("Prepare application").click();
     await page.getByRole("img", { name: /^PDF page 1 of/ }).waitFor();
@@ -135,13 +154,16 @@ async function run() {
     }
     await shot("draft");
     const state = (await (await page.request.get(origin + "/api/state")).json()).state;
+    assert.equal(state.profiles[0].include_stretch, false);
+    assert.equal(state.profiles[0].include_unknown, true);
+    assert.notEqual(state.jobs[0].eligibility, "confirmed");
     assert.deepEqual(state.applications.map((a) => a.status), ["draft"]);
     assert.equal(await steps.count(), 0);
     assert.deepEqual(errors, []);
     const video = page.video();
     await context.close();
     if (video) fs.renameSync(await video.path(), `${output}/first-run.webm`);
-    console.log("First run passed. 320/1280px, keyboard, accessibility, resume, profile, manual job, PDF draft, zero submissions.");
+    console.log("First run passed. 320/1280px, keyboard, accessibility, resume, default settings, manual job, unresolved checks, PDF draft, zero submissions.");
   } finally {
     await browser.close();
   }

@@ -220,6 +220,8 @@ export interface Run {
 }
 export interface Match {
   eligible_for_preparation: boolean;
+  fact_ids?: string[];
+  stretch?: boolean;
   hard_conflicts: string[];
   unknowns: string[];
   gaps: string[];
