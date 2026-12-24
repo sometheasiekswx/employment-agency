@@ -125,7 +125,7 @@ async function scenario(browser, width, check) {
 
 (async () => {
   const useWebKit = process.env.BROWSER_ENGINE === "webkit";
-  const browser = useWebKit ? await webkit.launch() : await chromium.launch({ channel: "chrome" });
+  const browser = useWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     await scenario(browser, 1440, async ({ page, reads }) => {
       const actionRead = hold(reads);

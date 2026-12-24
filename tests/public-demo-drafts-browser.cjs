@@ -217,7 +217,7 @@ async function main() {
   const safari = process.env.TEST_DEMO_WEBKIT === "1";
   const browser = safari
     ? await webkit.launch()
-    : await chromium.launch({ channel: "chrome" });
+    : await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     const context = await browser.newContext(
       safari

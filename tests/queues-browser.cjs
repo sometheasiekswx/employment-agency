@@ -15,7 +15,7 @@ const {
 } = require("./browser-applications.cjs");
 
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 1000 },

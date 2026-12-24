@@ -7,7 +7,7 @@ const AxeBuilder =
   require("../frontend/node_modules/@axe-core/playwright").default;
 const { openApplication, showPanel, workbench } = require("./browser-applications.cjs");
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors = [];

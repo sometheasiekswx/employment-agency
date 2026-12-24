@@ -18,7 +18,7 @@ const {
     crypto.createHash("sha256").update(bytes).digest("hex");
   const statePath = path.join(fixture.workspace, "state.json");
   const originalState = digest(fs.readFileSync(statePath));
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   try {
     const page = await browser.newPage({
       viewport: { width: 1440, height: 1000 },

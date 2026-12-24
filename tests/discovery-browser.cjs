@@ -63,7 +63,7 @@ async function run() {
     const port = Number(String(line).trim());
     assert.ok(port > 0);
     const origin = "http://127.0.0.1:" + port;
-    browser = await chromium.launch({ channel: "chrome" });
+    browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     const errors = [];
     const requests = [];

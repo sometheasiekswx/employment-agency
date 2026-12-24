@@ -8,7 +8,7 @@ assert.notEqual(new URL(base).port, "8766");
 const output = "output/playwright/sheet-scroll";
 fs.mkdirSync(output, { recursive: true });
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   try {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },

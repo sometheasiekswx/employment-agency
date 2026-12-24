@@ -10,7 +10,7 @@ const AxeBuilder = require("../frontend/node_modules/@axe-core/playwright").defa
   const base = process.env.TEST_URL;
   assert.equal(new URL(base).hostname, "127.0.0.1");
   const engine = process.env.BROWSER_ENGINE === "webkit" ? webkit : chromium;
-  const browser = await engine.launch(engine === chromium ? { channel: "chrome" } : {});
+  const browser = await engine.launch(engine === chromium ? { channel: process.env.BROWSER_CHANNEL || "chrome" } : {});
   try {
     const context = await browser.newContext({
       viewport: { width: 1440, height: 930 },

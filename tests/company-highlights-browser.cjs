@@ -8,7 +8,7 @@ const path = require("node:path");
   assert.equal(new URL(base).hostname, "127.0.0.1");
   const output = path.join(__dirname, "../output/playwright/company-highlights");
   fs.mkdirSync(output, { recursive: true });
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     const pages = await Promise.all([
       browser.newPage({ viewport: { width: 1440, height: 1000 } }),

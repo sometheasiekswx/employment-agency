@@ -174,7 +174,7 @@ async function checkSourceLinks(browser, profile, label) {
       continue;
     }
     const browser = await engine.launch(
-      engine === chromium ? { channel: "chrome" } : {},
+      engine === chromium ? { channel: process.env.BROWSER_CHANNEL || "chrome" } : {},
     );
     try {
       await checkSourceLinks(browser, profile, label);

@@ -26,7 +26,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_PATH);
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 (async () => {
-  const browser = await chromium.launch({channel: 'chrome', headless: true});
+  const browser = await chromium.launch({channel: process.env.BROWSER_CHANNEL || 'chrome', headless: true});
   try {
     const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
     const errors = [];

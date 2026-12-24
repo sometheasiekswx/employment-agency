@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { applicationCard, openApplication, showPanel } = require("./browser-applications.cjs");
 (async () => {
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });
