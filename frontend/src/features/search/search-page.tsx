@@ -37,15 +37,18 @@ export function SearchPage() {
   const pageCount = Math.ceil(listings.length / pageSize);
   const index = pageIndex(listingPage, pageCount);
   const { canLeave } = useDraft();
+  const profileHeading = useRef<HTMLHeadingElement>(null);
   const opportunityHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    const focusOpportunity = () => {
+    const focusSection = () => {
+      if (window.location.hash === "#search-profiles")
+        profileHeading.current?.focus();
       if (window.location.hash === "#add-opportunity")
         opportunityHeading.current?.focus();
     };
-    focusOpportunity();
-    window.addEventListener("hashchange", focusOpportunity);
-    return () => window.removeEventListener("hashchange", focusOpportunity);
+    focusSection();
+    window.addEventListener("hashchange", focusSection);
+    return () => window.removeEventListener("hashchange", focusSection);
   }, []);
   return (
     <div className="search-preferences-page secondary-page">
@@ -71,7 +74,10 @@ export function SearchPage() {
       {local && <DiscoveryPanel key={state._workspace.path} />}
       <div className="search-preferences-grid">
         <section className="secondary-panel search-profile-panel">
-          <h2>Search profiles</h2>
+          <h2 id="search-profiles" ref={profileHeading} tabIndex={-1}>Search profiles</h2>
+          {local && profile && !state.jobs.length && (
+            <p><a href="#add-opportunity">Add your first job</a> to compare it with this profile.</p>
+          )}
           {state.profiles.length > 0 && <Select
             label="Active profile"
             name="active_profile"

@@ -19,13 +19,16 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - run: npm --prefix frontend ci --ignore-scripts
+      - run: python start.py --check
+      # The documented first run does npm ci --ignore-scripts, builds the static
+      # export and installs into .venv. Keep the runner's separate install below.
+      - name: Build from a clean checkout and verify a fictional draft
+        run: python start.py --smoke
       - run: npm --prefix frontend audit --audit-level=moderate
       - run: npm --prefix frontend run typecheck
       - run: npm --prefix frontend run lint
       - run: npm --prefix frontend test
       - run: node --test tests/check-public-demo.test.mjs tests/stage-public-demo.test.mjs tests/promote-public-demo.test.mjs
-      - run: npm --prefix frontend run build
       - run: python -m pip install .
       - run: python -m unittest discover -s tests -v
       - if: runner.os == 'Linux'

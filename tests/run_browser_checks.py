@@ -1,5 +1,6 @@
 """Run production-export browser acceptance with disposable local/hosted fixtures."""
 from contextlib import contextmanager
+import argparse
 import json
 import os
 from pathlib import Path
@@ -68,6 +69,13 @@ def seed_hosted_draft(url):
 
 
 if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--first-run', action='store_true', help='Only test a new personal workspace through the first draft')
+    args = parser.parse_args()
+    with fixture('serve_folder_fixture.py', '--sqlite') as url:
+        browser('first-run-browser.cjs', url)
+    if args.first_run:
+        sys.exit(0)
     browser('discovery-browser.cjs', '')
     with fixture('serve_sqlite_fixture.py') as url:
         browser('sqlite-company-browser.cjs', url)

@@ -28,6 +28,7 @@ it.each([
   render(<JobForm />);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Job title"), job.title);
+  await user.type(screen.getByLabelText("Paste the job advert"), job.description!);
   await user.click(screen.getByRole("button", { name: "Save job" }));
   const link = await screen.findByRole("link", { name: "View saved role" });
   const destination = new URL(link.getAttribute("href")!, "http://127.0.0.1");

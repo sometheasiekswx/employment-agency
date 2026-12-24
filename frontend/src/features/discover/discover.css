@@ -1532,3 +1532,78 @@ p.discover-capacity-note {
     transform: none;
   }
 }
+
+.first-application {
+  max-width: 42rem;
+  margin: clamp(1.5rem, 5vh, 4rem) auto;
+}
+
+.first-application h2 {
+  margin: 0;
+  font-size: 1.375rem;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+}
+
+.first-application p {
+  margin: 0.5rem 0 1.5rem;
+  color: var(--muted);
+}
+
+.first-application ol {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+}
+
+.first-application a {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(0.625rem, 2vw, 1rem);
+  padding: clamp(0.75rem, 2vw, 1.25rem);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.first-application strong {
+  display: block;
+  color: var(--ink);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  margin-bottom: 0.125rem;
+}
+
+.first-step-number {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--secondary);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.first-step-number[data-done="true"] {
+  background: var(--positive-bg);
+  color: var(--positive-ink);
+}
+
+.first-application a[aria-current],
+.first-application a:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  text-decoration: none;
+}
+
+.first-application a[aria-current] .first-step-number {
+  background: var(--accent);
+  color: var(--primary-ink);
+}

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useDraft } from "@/components/unsaved";
 import { useEffect, useRef, useState } from "react";
 import {
   CircleCheck,
@@ -26,6 +28,7 @@ import { DemoResumePanel } from "./demo-resume-panel";
 
 export function CareerPage() {
   const { state, client, run, notify } = useWorkspace();
+  const { canLeave } = useDraft();
   const identity = state.identity;
   const facts = state.facts.filter((fact) => !fact.retired);
   const retired = state.facts.filter((fact) => fact.retired);
@@ -362,6 +365,22 @@ export function CareerPage() {
                       : needsReview.length
                         ? "Review imported statements and resolve conflicting claims before using them in an application."
                         : "Import a resume below, or add experience and skills, then confirm the facts you want to use."}
+                  </p>
+                )}
+                {!preview && !client.hosted && !masterNeedsReview && confirmed.length > 0 && !state.jobs.length && (
+                  <p>
+                    {!identity.name?.trim() ? (
+                      <a href="#career-details">Add your name for the CV</a>
+                    ) : (
+                      <Link
+                        href={state.profiles.length ? "/search/#add-opportunity" : "/search/#search-profiles"}
+                        onNavigate={(event) => {
+                          if (!canLeave()) event.preventDefault();
+                        }}
+                      >
+                        {state.profiles.length ? "Add your first job" : "Choose roles and locations"}
+                      </Link>
+                    )}
                   </p>
                 )}
               </div>

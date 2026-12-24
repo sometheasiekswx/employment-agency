@@ -68,6 +68,7 @@ import {
   RemovalRecovery,
 } from "./removal-feedback";
 import { useJobRemoval } from "./use-job-removal";
+import { FirstApplication } from "./first-application";
 import { CompanySection } from "./company-section";
 import {
   advertisedSalary,
@@ -614,6 +615,7 @@ export function DiscoverPage() {
     requestedOffset,
     completedRefresh,
   ]);
+  const showFirstSteps = jobsView && !state.jobs.length && !client.hosted && !client.preview;
   const savedQueue = toApplyView && !searching;
   const rankedGroups = useRankedCompanies(
     loading && !rows.length ? undefined : visible, profileId,
@@ -1824,7 +1826,8 @@ export function DiscoverPage() {
             ))}
           </div>
         )}
-        {!loading && !visible.length && !inspectorOpen && (
+        {!loading && !inspectorOpen && showFirstSteps && <FirstApplication />}
+        {!loading && !visible.length && !inspectorOpen && !showFirstSteps && (
           <div className="discover-empty">
             <Search size={27} aria-hidden="true" />
             <h2>

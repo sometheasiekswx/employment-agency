@@ -10,6 +10,7 @@ import {
   text,
   values,
 } from "@/components/controls";
+import { useDraft } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 import type { Job } from "@/lib/models";
 import { payPeriods } from "./profile-form";
@@ -24,6 +25,7 @@ function preserveCurrentOption(
 }
 
 export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
+  const { canLeave } = useDraft();
   const { run, state, profileId } = useWorkspace();
   const [saved, setSaved] = useState<Job>();
   const [priorApplication, setPriorApplication] = useState(job?.prior_application || "none");
@@ -68,20 +70,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
         onSaved?.();
       }}
     >
-      {saved?.id && (
-        <p role="status">
-          {(saved.title || job?.title || "Role")} saved.{" "}
-          <Link
-            href={`/discover/?${new URLSearchParams({
-              view: saved.saved ? "to-apply" : "jobs",
-              opportunity: saved.id,
-              ...(profileId ? { assessment_profile: profileId } : {}),
-            })}`}
-          >
-            View saved role
-          </Link>
-        </p>
-      )}
+      {!job && <p>Enter a title and paste the advert. Add the employer, location and source if known.</p>}
       <Field
         label="Job title"
         name="title"
@@ -110,6 +99,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
       <TextArea
         label="Paste the job advert"
         name="description"
+        required
         defaultValue={job?.description}
       />
       <TextArea
@@ -296,6 +286,23 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
           defaultValue={job?.expectation?.confidence || ""}
         />
       </details>
+      {saved?.id && (
+        <p role="status">
+          {(saved.title || job?.title || "Role")} saved.{" "}
+          <Link
+            onNavigate={(event) => {
+              if (!canLeave()) event.preventDefault();
+            }}
+            href={`/discover/?${new URLSearchParams({
+              view: saved.saved ? "to-apply" : "jobs",
+              opportunity: saved.id,
+              ...(profileId ? { assessment_profile: profileId } : {}),
+            })}`}
+          >
+            View saved role
+          </Link>
+        </p>
+      )}
       <button>Save job</button>
     </Form>
   );
