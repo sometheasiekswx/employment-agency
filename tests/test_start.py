@@ -24,26 +24,26 @@ class SourceLauncher(unittest.TestCase):
         self.addCleanup(root.stop)
 
     def test_workspace_must_be_separate_and_new_empty_or_live(self):
-        self.assertEqual(start.workspace_path(str(self.career)), self.career)
+        self.assertEqual(start.select_workspace(str(self.career)), (self.career, True))
         self.assertFalse(self.career.exists())
         self.career.mkdir()
-        self.assertEqual(start.workspace_path(str(self.career)), self.career)
+        self.assertEqual(start.select_workspace(str(self.career)), (self.career, True))
         for path in (' ', str(self.checkout), str(self.checkout / 'personal')):
             with self.assertRaises(ValueError):
-                start.workspace_path(path)
+                start.select_workspace(path)
         if os.name != 'nt':
             alias = self.root / 'alias'
             alias.symlink_to(self.checkout, target_is_directory=True)
             with self.assertRaises(ValueError):
-                start.workspace_path(str(alias / 'career'))
+                start.select_workspace(str(alias / 'career'))
         (self.career / 'leave alone').touch()
         with self.assertRaisesRegex(ValueError, 'empty folder'):
-            start.workspace_path(str(self.career))
+            start.select_workspace(str(self.career))
         (self.career / 'state.json').touch()
         with self.assertRaisesRegex(ValueError, 'restore-snapshot'):
-            start.workspace_path(str(self.career))
+            start.select_workspace(str(self.career))
         (self.career / 'workspace.sqlite3').touch()
-        self.assertEqual(start.workspace_path(str(self.career)), self.career)
+        self.assertEqual(start.select_workspace(str(self.career)), (self.career, False))
 
     def test_prerequisites_explain_missing_or_old_node(self):
         with patch('shutil.which', return_value=None), self.assertRaisesRegex(ValueError, 'Node.js 24'):
@@ -58,6 +58,39 @@ class SourceLauncher(unittest.TestCase):
                                  str(self.career), '--port', '65536'], capture_output=True, text=True)
         self.assertEqual(result.returncode, 2)
         self.assertIn('--port', result.stderr)
+        self.assertFalse(self.career.exists())
+
+    def test_source_setup_stops_if_the_existing_database_disappears(self):
+        self.career.mkdir()
+        database = self.career / 'workspace.sqlite3'
+        database.touch()
+        with patch.object(sys, 'argv', ['start.py', '--workspace', str(self.career)]), \
+                patch.object(start, 'ENV', self.checkout / '.venv'), \
+                patch.object(start, 'build_signature', return_value='new'), \
+                patch.object(start, 'prerequisites', return_value='npm'), \
+                patch.object(start, 'install', side_effect=lambda *_: database.unlink()), \
+                patch('subprocess.run', side_effect=AssertionError('Reinitialized missing workspace')), \
+                self.assertRaises(SystemExit) as error:
+            start.main()
+        self.assertEqual(error.exception.code, 2)
+        self.assertFalse(database.exists())
+
+    def test_completed_setup_requires_a_working_virtual_environment(self):
+        env = self.checkout / '.venv'
+        env.mkdir()
+        python = env / 'python'
+        python.touch()
+        stamp = env / 'agency-build'
+        stamp.write_text('ready')
+        index = self.checkout / 'index.html'
+        index.touch()
+        with patch.multiple(start, ENV=env, PYTHON=python, STAMP=stamp, INDEX=index), \
+                patch.object(start, 'build_signature', return_value='ready'), \
+                patch.object(sys, 'argv', ['start.py', '--workspace', str(self.career)]), \
+                patch('subprocess.run', side_effect=AssertionError('Used interpreter without pyvenv.cfg')), \
+                self.assertRaises(SystemExit) as error:
+            start.main()
+        self.assertEqual(error.exception.code, 2)
         self.assertFalse(self.career.exists())
 
     def test_bootstrap_failure_leaves_no_success_stamp_or_workspace(self):
@@ -162,6 +195,17 @@ class SourceLauncher(unittest.TestCase):
                 self.assertIn('-I', run.call_args.args[0])
                 self.assertRegex(run.call_args.args[0][-1], r'\.whl#sha256=[0-9a-f]{64}$')
         self.assertEqual(run.call_count, 4)
+
+    def test_release_rechecks_the_destination_after_downloading(self):
+        def install(command, **kwargs):
+            if 'pip' in command:
+                self.career.mkdir()
+                (self.career / 'note').touch()
+            self.assertNotIn('init', command)
+
+        with patch('subprocess.run', side_effect=install), self.assertRaisesRegex(ValueError, 'new, empty'):
+            run_release.launch(self.root, self.career, 8766)
+        self.assertTrue((self.career / 'note').is_file())
 
     def test_release_will_not_replace_missing_or_different_data(self):
         root = self.root / 'EmploymentAgency' / f'launcher-{run_release.VERSION}'

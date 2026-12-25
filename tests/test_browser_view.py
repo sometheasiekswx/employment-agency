@@ -122,6 +122,7 @@ class BrowserOverview(TestCase):
             for profile in ({}, {'exclude': ['excluded phrase']}):
                 full = matching.ranked(jobs, profile, available)
                 for row in full:
+                    self.assertEqual(row['match']['has_matching_facts'], bool(row['match']['fact_ids']))
                     del row['match']['reason'], row['match']['fact_ids']
                 self.assertEqual(matching.ranked(jobs, profile, available, overview=True), full)
 

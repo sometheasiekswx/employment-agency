@@ -58,6 +58,7 @@ Read **Career evidence** and **Listing details** on the saved role. Several chec
 
 | What you see | What to do |
 | --- | --- |
+| Create a search profile | If you saved a job first, follow the link to [choose roles and locations](#3-choose-roles-and-locations). Save your profile and reopen the job. |
 | Preparation is blocked | Check required preferences, deadlines, work rights and prior applications. A confirmed conflict blocks preparation even with both optional settings on. |
 | No matching confirmed experience | Review your Career profile and confirm only true, relevant experience. The draft needs at least one matching fact. |
 | No requirements or a gap in the evidence | Check the advert and your facts. If you want to consider partial matches, **Include stretch roles with missing evidence** permits those drafts. Keep gaps visible. |
@@ -84,4 +85,4 @@ A connected Codex/ChatGPT Gmail tool is separate from the app's Gmail connection
 
 Use **Settings → Export private workspace** and save the ZIP outside the public software repository. It contains personal career data, application versions and recovery files. Restore it into a new folder and grant any local provider permissions again. Before changing the installed build, verify the candidate against a restored copy. [Backup and restore commands](running-locally.md#back-up-without-upgrading) · [Upgrade checks](running-locally.md#existing-environments-and-upgrades)
 
-Stop the app with Ctrl+C before running a CLI operation on the same workspace. Next time, run the same `--workspace ... serve` command from the README. You do not need to import your CV or initialize the folder again.
+Stop the app with Ctrl+C before running a CLI operation on the same workspace. To return, [repeat the launch command for your installation](running-locally.md#which-command-do-i-run-next). You do not need to import your CV or initialize the folder again.

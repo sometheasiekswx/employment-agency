@@ -52,6 +52,13 @@ def build_signature():
     return signature.hexdigest()
 
 
+def check_environment():
+    check = 'import sys; sys.exit(sys.version_info < (3, 11) or sys.prefix == sys.base_prefix)'
+    if (ENV.is_symlink() or not (ENV / 'pyvenv.cfg').is_file() or not PYTHON.is_file()
+            or subprocess.run([PYTHON, '-I', '-c', check]).returncode):
+        raise ValueError('Invalid .venv. Stop the app and use start.py --repair to preserve it and rebuild here.')
+
+
 def install(npm, signature):
     def step(label, *command):
         log(label)
@@ -68,9 +75,7 @@ def install(npm, signature):
     checkpoint = pending.read_text(encoding='ascii') if pending.is_file() else ''
     if checkpoint == 'venv':
         step('1/4 Creating .venv', sys.executable, '-m', 'venv', ENV)
-    if (not (ENV / 'pyvenv.cfg').is_file() or not PYTHON.is_file()
-            or subprocess.run([PYTHON, '-c', 'import sys; sys.exit(sys.version_info < (3, 11) or sys.prefix == sys.base_prefix)']).returncode):
-        raise ValueError('Invalid .venv. Stop the app and use start.py --repair to preserve it and rebuild here.')
+    check_environment()
     STAMP.unlink(missing_ok=True)
     # Only skip work that succeeded in this interrupted setup with the same inputs.
     modules = ROOT / 'frontend/node_modules'
@@ -105,7 +110,8 @@ def preserve_environment():
         log(f'Previous environment preserved in {backup}')
 
 
-def workspace_path(value):
+def select_workspace(value):
+    """Return the resolved folder and whether it needs initialization."""
     if not value.strip():
         raise ValueError('Supply a new folder or an existing career workspace.')
     target = Path(value).expanduser()
@@ -114,12 +120,14 @@ def workspace_path(value):
     path = target.resolve()
     if path.is_relative_to(ROOT):
         raise ValueError('Keep your career workspace outside this software checkout.')
-    if path.exists() and not (path / 'workspace.sqlite3').is_file():
+    if (path / 'workspace.sqlite3').is_file():
+        return path, False
+    if path.exists():
         if (path / 'state.json').is_file():
             raise ValueError('Found state.json without a live database. See migration and restore-snapshot in docs/running-locally.md.')
         if not path.is_dir() or any(path.iterdir()):
             raise ValueError('Choose a new or empty folder, or a workspace containing workspace.sqlite3.')
-    return path
+    return path, True
 
 
 def main():
@@ -140,7 +148,7 @@ def main():
         if args.check:
             prerequisites()
             return
-        path = workspace_path(args.workspace) if args.workspace is not None else None
+        path, create = select_workspace(args.workspace) if args.workspace is not None else (None, False)
         signature = build_signature()
         if args.repair or args.setup or not ENV.exists() or (ENV / 'agency-installing').is_file():
             npm = prerequisites()
@@ -149,16 +157,20 @@ def main():
             elif (ENV / 'agency-installing').is_file():
                 log('Resuming interrupted setup. Completed steps with unchanged inputs can be reused.')
             install(npm, signature)
-        elif (ENV.is_symlink() or not PYTHON.is_file() or not INDEX.is_file() or not STAMP.is_file()
-              or STAMP.read_text(encoding='ascii') != signature):
-            raise ValueError('Source changed or setup is incomplete. Stop the app and run start.py --setup with Python 3.11+.')
+            if path and select_workspace(args.workspace) != (path, create):
+                raise ValueError('The workspace changed during setup. Check the folder and backups before continuing.')
+        else:
+            check_environment()
+            if (not INDEX.is_file() or STAMP.is_symlink() or not STAMP.is_file()
+                    or STAMP.read_text(encoding='ascii') != signature):
+                raise ValueError('Source changed or setup is incomplete. Stop the app and run start.py --setup with Python 3.11+.')
         if args.setup or args.repair:
             return
         if args.smoke:
             command = [PYTHON, 'examples/first_draft.py']
         else:
             app = [PYTHON, '-m', 'employment_agency', '--workspace', path]
-            if not (path / 'workspace.sqlite3').is_file():
+            if create:
                 subprocess.run([*app, 'init'], cwd=ROOT, check=True)
             log('Open the printed address. On first use, check the folder and choose Use this workspace. Ctrl+C stops the app.')
             command = [*app, 'serve', '--port', str(8766 if args.port is None else args.port)]
@@ -170,7 +182,7 @@ def main():
     except subprocess.CalledProcessError as exc:
         parser.exit(2, f'Command failed ({exc.returncode}). Fix the error above and repeat the same command. '
                     'See docs/running-locally.md#troubleshooting.\n')
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, RuntimeError) as exc:
         parser.exit(2, f'Cannot start Employment Agency. {exc}\n')
     except KeyboardInterrupt:
         log('Interrupted. Repeat the same command when ready.')

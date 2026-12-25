@@ -132,6 +132,22 @@ async function run() {
     assert.doesNotMatch(await guidance.innerText(), /Include stretch roles/);
     await shot("draft-checks");
     await hold(2400);
+    if (!recording) {
+      const requirement = sample.job.requirements[0];
+      await button(`Add evidence for ${requirement}`).click();
+      const evidence = page.getByLabel(`Supporting example for ${requirement}`);
+      await evidence.fill("Unsaved example");
+      let prompt;
+      page.once("dialog", (dialog) => {
+        prompt = dialog.message();
+        return dialog.dismiss();
+      });
+      await editProfile.click();
+      assert.equal(prompt, "Discard unsaved changes?");
+      assert.equal(await evidence.inputValue(), "Unsaved example");
+      await evidence.clear();
+      await button(`Cancel evidence for ${requirement}`).click();
+    }
     await editProfile.click();
     await visible(page.getByRole("heading", { name: "Search profiles" }));
     await unknown.check();

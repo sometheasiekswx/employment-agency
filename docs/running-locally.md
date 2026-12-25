@@ -252,6 +252,7 @@ Choose a new archive filename and a new restore folder each time. On Windows, us
 | Missing `ensurepip` or `venv` on Debian/Ubuntu | Install `python3-venv` for the same Python version, then retry with a fresh environment. |
 | No `start.py` file | The launcher is in current source. Use the [release command](#which-command-do-i-run-next) if you installed a wheel. |
 | Source changed or setup is incomplete | [Retry an interrupted setup or repair a broken environment](#resume-or-repair-source-setup). For changed source, run `python3 start.py --setup` (Windows `py -3 start.py --setup`). Retry after the build succeeds. This also refreshes a manually installed checkout. |
+| Workspace changed during setup | Both launchers check the destination again after installation. Verify the path and any files that appeared during setup. If you expected an existing database and it disappeared, check your backups before trying again. |
 | No workspace selected | Supply `--workspace PATH` before the CLI command. Confirm the actual location in Settings before doing any work. |
 | Node engine/build error | Check `node --version`; source builds require Node 24+. Run the dependency installation before building. |
 | Missing frontend assets | Run `npm --prefix frontend ci --ignore-scripts`, then `npm --prefix frontend run build` in the software checkout. Reinstall if you need a new wheel. |

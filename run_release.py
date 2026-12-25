@@ -11,6 +11,21 @@ WHEEL = (f'https://github.com/sometheasiekswx/employment-agency/releases/downloa
          f'employment_agency_local-{VERSION}-py3-none-any.whl#sha256={SHA256}')
 
 
+def workspace_path(requested, root, previous):
+    target = requested.expanduser()
+    if target.is_symlink():
+        raise ValueError('Choose a direct workspace path instead of a link.')
+    target = target.resolve()
+    if previous:
+        if previous != target or not (target / 'workspace.sqlite3').is_file():
+            raise ValueError('The original workspace is missing or different. Check the path and backups before continuing.')
+    elif (target.is_relative_to(root.resolve()) or root.resolve().is_relative_to(target)
+          or target.exists() and (not target.is_dir() or any(target.iterdir()))):
+        raise ValueError('Choose a new, empty folder outside the installation with --workspace PATH. '
+                         'For existing career data, follow the backup and upgrade guide.')
+    return target
+
+
 def launch(home, workspace, port):
     # Never use a checkout, the caller's site-packages or a remembered workspace.
     root = home / 'EmploymentAgency' / f'launcher-{VERSION}'
@@ -24,27 +39,21 @@ def launch(home, workspace, port):
         raise ValueError(f'Existing installation files in {root}. Leave them in place and use the manual guide.')
 
     previous = Path(selected.read_text(encoding='utf-8')) if selected.is_file() else None
-    target = workspace or previous or home / 'Documents' / 'my-career-workspace'
-    if target.is_symlink():
-        raise ValueError('Choose a direct workspace path instead of a link.')
-    target = target.expanduser().resolve()
-    if previous:
-        if previous != target or not (target / 'workspace.sqlite3').is_file():
-            raise ValueError('The original workspace is missing or different. Check the path and backups before continuing.')
-    elif (target.is_relative_to(root.resolve()) or root.resolve().is_relative_to(target)
-          or target.exists() and (not target.is_dir() or any(target.iterdir()))):
-        raise ValueError('Choose a new, empty folder outside the installation with --workspace PATH. '
-                         'For existing career data, follow the backup and upgrade guide.')
+    requested = workspace or previous or home / 'Documents' / 'my-career-workspace'
+    target = workspace_path(requested, root, previous)
 
     root.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not owner.exists():
         owner.write_text(VERSION, encoding='ascii')
-    if not installed.is_file() or installed.read_text(encoding='ascii') != SHA256 or not python.is_file():
+    if (not installed.is_file() or installed.read_text(encoding='ascii') != SHA256
+            or not (env / 'pyvenv.cfg').is_file() or not python.is_file()):
         print(f'Installing Employment Agency v{VERSION} in {root}. Pip checks the release SHA-256.', flush=True)
         subprocess.run([sys.executable, '-I', '-m', 'venv', env], cwd=root, check=True)
         subprocess.run([python, '-I', '-m', 'pip', 'install', '--disable-pip-version-check', WHEEL],
                        cwd=root, check=True)
         installed.write_text(SHA256, encoding='ascii')
+        if workspace_path(requested, root, previous) != target:
+            raise ValueError('The workspace path changed during setup. Check the folder before continuing.')
 
     app = [python, '-I', '-m', 'employment_agency', '--workspace', target]
     if not previous:

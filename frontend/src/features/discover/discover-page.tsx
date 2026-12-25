@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   Fragment,
   startTransition,
@@ -32,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { ApiResponseError, WorkspaceChangedError } from "@/lib/api";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink, useDraft } from "@/components/unsaved";
 import { OpportunityApplication } from "@/features/applications/opportunity-application";
 import { ApplicationVersions } from "@/features/applications/application-versions";
 import {
@@ -1624,9 +1623,9 @@ export function DiscoverPage() {
                         </button>
                       </div>
                     )}
-                    <Link href="/search/">
+                    <GuardedLink href="/search/">
                       Manage profiles and job sources <ArrowUpRight size={14} />
-                    </Link>
+                    </GuardedLink>
                   </div>
                 </details>
               </div>
@@ -1894,12 +1893,12 @@ export function DiscoverPage() {
                 View To apply
               </button>
             ) : (
-              <Link
+              <GuardedLink
                 className="button discover-primary"
                 href="/search/#add-opportunity"
               >
                 Add opportunities
-              </Link>
+              </GuardedLink>
             )}
           </div>
         )}
@@ -1934,14 +1933,9 @@ export function DiscoverPage() {
                   {stackEmployer && (
                     <div className="discover-stack-heading">
                       <span>2 of 2 selected</span>
-                      <Link
-                        href={employerQueueHref(stackEmployer)}
-                        onNavigate={(event) => {
-                          if (!canLeave()) event.preventDefault();
-                        }}
-                      >
+                      <GuardedLink href={employerQueueHref(stackEmployer)}>
                         Change selections
-                      </Link>
+                      </GuardedLink>
                     </div>
                   )}
                   {opportunities.map((row, index) => {

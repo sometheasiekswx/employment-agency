@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import {
   createContext,
   useCallback,
@@ -8,6 +9,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  type ComponentProps,
   type ReactNode,
 } from "react";
 
@@ -63,6 +65,18 @@ export function DraftProvider({ children }: { children: ReactNode }) {
     <DraftContext.Provider value={{ mark, canLeave, registerHistoryGuard }}>
       {children}
     </DraftContext.Provider>
+  );
+}
+
+export function GuardedLink(props: Omit<ComponentProps<typeof Link>, "onNavigate">) {
+  const { canLeave } = useContext(DraftContext);
+  return (
+    <Link
+      {...props}
+      onNavigate={(event) => {
+        if (!canLeave()) event.preventDefault();
+      }}
+    />
   );
 }
 

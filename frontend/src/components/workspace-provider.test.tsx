@@ -135,7 +135,7 @@ it("retains recent success and durable refresh recovery across navigation", asyn
   const view = render(app());
   fireEvent.click(await screen.findByRole("button", { name: "Save comment" }));
   const notifications = await screen.findByRole("region", { name: "Notifications" });
-  expect(notifications).toHaveTextContent("Comment saved.");
+  await waitFor(() => expect(notifications).toHaveTextContent("Comment saved."));
   fixture.client.state.mockRejectedValueOnce(new Error("Failed to fetch"));
   await act(async () => fixture.poll());
   expect(await screen.findByRole("alert")).toHaveTextContent(

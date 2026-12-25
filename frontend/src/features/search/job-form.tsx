@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import {
   Field,
   Form,
@@ -10,7 +9,7 @@ import {
   text,
   values,
 } from "@/components/controls";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 import type { Job } from "@/lib/models";
 import { payPeriods } from "./profile-form";
@@ -25,7 +24,6 @@ function preserveCurrentOption(
 }
 
 export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
-  const { canLeave } = useDraft();
   const { run, state, profileId } = useWorkspace();
   const [saved, setSaved] = useState<Job>();
   const [priorApplication, setPriorApplication] = useState(job?.prior_application || "none");
@@ -289,10 +287,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
       {saved?.id && (
         <p role="status">
           {(saved.title || job?.title || "Role")} saved.{" "}
-          <Link
-            onNavigate={(event) => {
-              if (!canLeave()) event.preventDefault();
-            }}
+          <GuardedLink
             href={`/discover/?${new URLSearchParams({
               view: saved.saved ? "to-apply" : "jobs",
               opportunity: saved.id,
@@ -300,7 +295,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
             })}`}
           >
             View saved role
-          </Link>
+          </GuardedLink>
         </p>
       )}
       <button>Save job</button>

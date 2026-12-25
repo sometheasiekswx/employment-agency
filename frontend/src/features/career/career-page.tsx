@@ -1,7 +1,5 @@
 "use client";
 
-import Link from "next/link";
-import { useDraft } from "@/components/unsaved";
 import { useEffect, useRef, useState } from "react";
 import {
   CircleCheck,
@@ -11,6 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { ContextHelp } from "@/components/context-help";
+import { GuardedLink } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 import {
   Action,
@@ -28,7 +27,6 @@ import { DemoResumePanel } from "./demo-resume-panel";
 
 export function CareerPage() {
   const { state, client, run, notify } = useWorkspace();
-  const { canLeave } = useDraft();
   const identity = state.identity;
   const facts = state.facts.filter((fact) => !fact.retired);
   const retired = state.facts.filter((fact) => fact.retired);
@@ -372,14 +370,11 @@ export function CareerPage() {
                     {!identity.name?.trim() ? (
                       <a href="#career-details">Add your name for the CV</a>
                     ) : (
-                      <Link
+                      <GuardedLink
                         href={state.profiles.length ? "/search/#add-opportunity" : "/search/#search-profiles"}
-                        onNavigate={(event) => {
-                          if (!canLeave()) event.preventDefault();
-                        }}
                       >
                         {state.profiles.length ? "Add your first job" : "Choose roles and locations"}
-                      </Link>
+                      </GuardedLink>
                     )}
                   </p>
                 )}

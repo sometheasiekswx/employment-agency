@@ -251,6 +251,7 @@ def _assess(job, profile, index, coverage=None):
         "evidence": evidence,
         "gaps": gaps,
         "stretch": stretch,
+        "has_matching_facts": bool(count),
         "eligible_for_preparation": ready,
         **details,
     }, count

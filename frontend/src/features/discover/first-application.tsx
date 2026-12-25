@@ -1,11 +1,9 @@
-import Link from "next/link";
 import { Check, ChevronRight } from "lucide-react";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 
 export function FirstApplication() {
   const { state } = useWorkspace();
-  const { canLeave } = useDraft();
   const confirmed = state.facts.filter(
     (fact) => fact.confirmed && !fact.conflict && !fact.retired,
   ).length;
@@ -58,13 +56,7 @@ export function FirstApplication() {
       <ol role="list">
         {steps.map(({ title, detail, href, done }, index) => (
           <li key={href}>
-            <Link
-              href={href}
-              aria-current={index === next ? "step" : undefined}
-              onNavigate={(event) => {
-                if (!canLeave()) event.preventDefault();
-              }}
-            >
+            <GuardedLink href={href} aria-current={index === next ? "step" : undefined}>
               <span className="first-step-number" data-done={done}>
                 {done ? <Check size={18} aria-hidden="true" /> : index + 1}
                 {done && <span className="visually-hidden">Complete</span>}
@@ -74,7 +66,7 @@ export function FirstApplication() {
                 {detail}
               </span>
               <ChevronRight size={18} aria-hidden="true" />
-            </Link>
+            </GuardedLink>
           </li>
         ))}
       </ol>

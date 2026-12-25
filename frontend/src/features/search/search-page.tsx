@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Compass, MapPin, Plus, ShieldCheck } from "lucide-react";
 import {
   Action,
@@ -12,7 +11,7 @@ import {
   values,
 } from "@/components/controls";
 import { useWorkspace } from "@/components/workspace-provider";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink, useDraft } from "@/components/unsaved";
 import { pageIndex, pageSize, ResultPages } from "@/components/result-pages";
 import type { Job } from "@/lib/models";
 import { ProfileForm } from "./profile-form";
@@ -53,16 +52,10 @@ export function SearchPage() {
   return (
     <div className="search-preferences-page secondary-page">
       <nav className="search-page-actions" aria-label="Opportunity tools">
-        <Link
-          href="/discover/"
-          className="button secondary"
-          onNavigate={(event) => {
-            if (!canLeave()) event.preventDefault();
-          }}
-        >
+        <GuardedLink href="/discover/" className="button secondary">
           <Compass size={16} aria-hidden="true" />
           Discover roles
-        </Link>
+        </GuardedLink>
         {!local && (
           <a href="#rank-jobs" className="button secondary">Rank saved jobs</a>
         )}
