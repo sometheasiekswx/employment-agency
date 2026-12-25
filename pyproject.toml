@@ -3,13 +3,13 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 [project]
 name = "employment-agency-local"
-version = "0.10.0"
+version = "0.10.1"
 description = "Local job search, resume and cover letter drafting, and application tracking for job seekers"
 keywords = ["job-search", "job-application-tracker", "resume-builder", "cover-letter", "local-first", "ai-agents"]
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
-    "pypdf>=6.10,<7", "python-docx>=1.2,<2", "reportlab>=4.4.9,<5",
+    "pypdf>=7.2,<8", "python-docx>=1.2,<2", "reportlab>=4.4.9,<5",
     "Flask>=3.1.2,<4", "tzdata>=2025.2", "lxml>=5.3,<7", "Protego>=0.4,<1",
     "truststore>=0.10,<1", "Pillow>=12.2,<14", "resvg-py==0.5.0",
 ]

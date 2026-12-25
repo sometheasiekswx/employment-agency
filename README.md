@@ -69,7 +69,7 @@ python3 -I "$HOME/Downloads/run_release.py"
 py -3 -I "$HOME\Downloads\run_release.py"
 ```
 
-The first run installs the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. The wheel has the interface from that tag. [See what changed since release](CHANGELOG.md#unreleased).
+The first run installs the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. [Release notes and upgrade guidance](CHANGELOG.md)
 
 Open the address printed in the terminal and follow [your first draft](#your-first-draft). **Repeat the same command to return.** The launcher keeps its own workspace path. [Choose another location, recover or install manually](docs/running-locally.md#install-a-release-wheel)
 
