@@ -15,7 +15,7 @@ import { WorkspaceProvider, useWorkspace } from "./workspace-provider";
 const fixture = vi.hoisted(() => ({
   pathname: "/discover/",
   client: { hosted: false, preview: false, state: vi.fn(), action: vi.fn() },
-  poll: () => {},
+  poll: undefined as (() => void) | undefined,
   failure: vi.fn(),
 }));
 vi.mock("@/lib/api", async (original) => ({
@@ -75,8 +75,17 @@ const app = () => (
   </NotificationProvider>
 );
 
+// The controls can render before the effect registers this mount's interval.
+async function pollWorkspace(times = 1) {
+  await waitFor(() => expect(fixture.poll).toBeDefined());
+  await act(async () => {
+    for (let i = 0; i < times; i++) fixture.poll!();
+  });
+}
+
 beforeEach(() => {
   fixture.pathname = "/discover/";
+  fixture.poll = undefined;
   fixture.failure.mockReset();
   fixture.client.state.mockReset().mockResolvedValue({ state: state() });
   fixture.client.action.mockReset().mockResolvedValue({});
@@ -137,7 +146,7 @@ it("retains recent success and durable refresh recovery across navigation", asyn
   const notifications = await screen.findByRole("region", { name: "Notifications" });
   await waitFor(() => expect(notifications).toHaveTextContent("Comment saved."));
   fixture.client.state.mockRejectedValueOnce(new Error("Failed to fetch"));
-  await act(async () => fixture.poll());
+  await pollWorkspace();
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Cannot connect to the app. Check your connection and that the app is running, then try again.",
   );
@@ -165,7 +174,7 @@ it("does not replace recovery with an older polling failure", async () => {
         rejectOld = reject;
       }),
   );
-  await act(async () => fixture.poll());
+  await pollWorkspace();
   fireEvent.click(screen.getByRole("button", { name: "Retry workspace" }));
   await waitFor(() => expect(fixture.client.state).toHaveBeenCalledTimes(3));
   await act(async () => rejectOld(new Error("Outdated network failure")));
@@ -181,7 +190,7 @@ it("allows one idle poll at a time and keeps the accepted state on an unchanged 
   await screen.findByRole("button", { name: "Retry workspace" });
   let finish!: () => void;
   fixture.client.state.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-  await act(async () => { fixture.poll(); fixture.poll(); });
+  await pollWorkspace(2);
   expect(fixture.client.state).toHaveBeenCalledTimes(2);
   expect(fixture.client.state).toHaveBeenLastCalledWith("accepted");
   await act(async () => finish());
@@ -211,7 +220,7 @@ it("does not restore workspace state from a refresh that outlives the session", 
         resolveOld = resolve;
       }),
   );
-  await act(async () => fixture.poll());
+  await pollWorkspace();
   fireEvent.click(screen.getByRole("button", { name: "Clear session" }));
   expect(screen.getByRole("status")).toHaveTextContent("Loading workspace");
   await act(async () => resolveOld({ state: state("/old-session") }));
@@ -261,9 +270,9 @@ it("recovers both workspace and assessment errors through Retry assessment witho
   );
   fireEvent.click(screen.getByRole("button", { name: "Save comment" }));
   const notifications = await screen.findByRole("region", { name: "Notifications" });
-  expect(notifications).toHaveTextContent("Comment saved.");
+  await waitFor(() => expect(notifications).toHaveTextContent("Comment saved."));
   fixture.client.state.mockRejectedValueOnce(new Error("Failed to fetch"));
-  await act(async () => fixture.poll());
+  await pollWorkspace();
   expect(screen.getAllByRole("alert")).toHaveLength(2);
 
   // A failed state retry stays visible and does not launch an assessment against stale state.
