@@ -18,11 +18,11 @@ The [old instructions](https://github.com/sometheasiekswx/employment-agency/blob
 
 ## Release install and recovery
 
-The [previous release instructions](https://github.com/sometheasiekswx/employment-agency/blob/592fb9d8237286d630a921468681305b28e70667/README.md#install-the-published-release) required five terminal commands. The [new instructions](../README.md#install-the-published-release) require **one file download and one command** with Python 3.11+ installed. Reopening takes the same command. The release itself is unchanged.
+The [previous release instructions](https://github.com/sometheasiekswx/employment-agency/blob/592fb9d8237286d630a921468681305b28e70667/README.md#install-the-published-release) required five terminal commands. The [new instructions](../README.md#install-the-published-release) require **one file download and one command** with Python 3.11+ installed. Reopening takes the same command.
 
 | Check on Linux | Observed result |
 | --- | --- |
-| Copied only `run_release.py` into a Downloads folder with spaces, with Git and Node.js absent from PATH | Installed v0.10.0, served six routes and reopened the same workspace after Ctrl+C. A nearby Python file named like the app was ignored. |
+| Copied only `run_release.py` into a Downloads folder with spaces, with Git and Node.js absent from PATH | Installed v0.10.1, served six routes and reopened the same workspace after Ctrl+C. A nearby Python file named like the app was ignored. |
 | Disabled package index access during the source launcher's pip step | Setup exited without a success marker or a career folder. On restoring access, the same command retried pip. The npm lockfile in `node_modules` and the packaged homepage kept their original modification times. |
 | Made the test environment invalid by moving `pyvenv.cfg`, then ran `python3 start.py --repair` | The original environment and a test file were preserved. The existing career database stayed byte-for-byte identical and the new environment passed `--smoke`. |
 
@@ -84,6 +84,8 @@ Open `output/playwright/first-run/first-run.webm` and the PNGs beside it. The de
 
 On Linux with Python 3.12.14, Node.js 24.22.3 and npm 11.19.1, a clean source setup started in 55.76 seconds and reopened in 0.23 seconds in one run. The standalone release launcher started in 20.64 seconds and reopened in 0.26 seconds in a separate run. Package download caches were available. These timings describe one machine and do not measure a speedup or human task completion time.
 
-The current checkout and the [SHA-256-pinned v0.10.0 wheel](../README.md#install-the-published-release) were also tested independently in directories with spaces. Both served the home, Jobs, Career, Search, History and Settings routes, passed the [agent connection check](agents.md#check-a-running-app), released the lock on Ctrl+C and returned to the same workspace ID on restart. The wheel was installed outside the checkout without an npm build. Its interface predates the checklist.
+The [original first-run checkout](https://github.com/sometheasiekswx/employment-agency/tree/a87c99b1d51e3571335bbc01a63c62a5295d444e) and the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) were tested independently in directories with spaces. Both served the home, Jobs, Career, Search, History and Settings routes, passed the [agent connection check](agents.md#check-a-running-app), released the lock on Ctrl+C and returned to the same workspace ID on restart. The wheel was installed outside the checkout without an npm build. Its interface predates the checklist.
+
+For v0.10.1, a separate upgrade test restored a backup from a fictional v0.10.0 launcher workspace, then opened the original workspace using the new wheel. The original workspace ID and draft were preserved. Both PDFs matched the originals byte for byte.
 
 The browser run used Playwright Chromium 156. The local checks did not exercise Windows, macOS, live employer sites, paid services or real submissions. Automated accessibility checks cover a subset of accessibility requirements.

@@ -5,8 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-VERSION = '0.10.0'
-SHA256 = 'eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9'
+VERSION = '0.10.1'
+SHA256 = '03c8ba76faf3b4b208ace5b147e823cda78dfa6e197a83187507e606bd4a481d'
 WHEEL = (f'https://github.com/sometheasiekswx/employment-agency/releases/download/v{VERSION}/'
          f'employment_agency_local-{VERSION}-py3-none-any.whl#sha256={SHA256}')
 
