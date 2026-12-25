@@ -6,7 +6,7 @@ Use the [README setup](../README.md#run-locally) to start the local app with you
 
 At first launch, check the displayed folder and choose **Use this workspace**. Use **Open Folder** to select an existing workspace or create a separate one in an empty folder or new Git repository. **Settings → Workspace files** shows the active path later. [Folder selection and platform requirements](workspace-folder-selection.md)
 
-In a new workspace built from current source, **Opportunities → Jobs** shows [three links for your first draft](first-run.md). The suggested step follows your saved facts, name and search profile. The links disappear after you add a job. On v0.10.0, use the navigation labels below directly.
+In a new workspace on v0.10.1 or later, **Opportunities → Jobs** shows [three links for your first draft](first-run.md). The suggested step follows your saved facts, name and search profile. The links disappear after you add a job. On v0.10.0, use the navigation labels below directly.
 
 ## 2. Add your master CV and review the facts
 

@@ -50,7 +50,7 @@ Your software folder holds the app. Your **private career workspace** holds your
 | Choose your starting point | What you need |
 | --- | --- |
 | [Install the published release](#install-the-published-release) | [Python 3.11+](https://www.python.org/downloads/) with pip and venv |
-| [Run this checkout](#set-up-once) for the new checklist and launcher | Python 3.11+, [Node.js 24+ with npm](https://nodejs.org/) and [Git](https://git-scm.com/downloads) to clone |
+| [Run this checkout](#set-up-once) to work from source | Python 3.11+, [Node.js 24+ with npm](https://nodejs.org/) and [Git](https://git-scm.com/downloads) to clone |
 | [Try a fictional draft or change the code](CONTRIBUTING.md#first-checkout) | The same source tools. No personal data needed |
 
 ### Install the published release
@@ -69,7 +69,7 @@ python3 -I "$HOME/Downloads/run_release.py"
 py -3 -I "$HOME\Downloads\run_release.py"
 ```
 
-The first run installs the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. [Release notes and upgrade guidance](CHANGELOG.md)
+The first run installs the [v0.10.1 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.1) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. [Release notes and upgrade guidance](CHANGELOG.md)
 
 Open the address printed in the terminal and follow [your first draft](#your-first-draft). **Repeat the same command to return.** The launcher keeps its own workspace path. [Choose another location, recover or install manually](docs/running-locally.md#install-a-release-wheel)
 

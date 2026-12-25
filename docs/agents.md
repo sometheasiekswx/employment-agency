@@ -46,7 +46,7 @@ If you have the source checkout, run this from its root. Replace the path with t
 python3 examples/check_connection.py --workspace "$HOME/Documents/my-career-workspace"
 ```
 
-The [standard-library check](../examples/check_connection.py) makes three local GET requests. A successful run prints JSON such as `{"status": "ok", "package_version": "0.10.0", "cooldowns": 0}`. Exit 2 means stop and check the local server, build, port and path. Comparing the guide with its reported digest checks consistency within that running app. It does not authenticate the server.
+The [standard-library check](../examples/check_connection.py) makes three local GET requests. A successful run prints JSON such as `{"status": "ok", "package_version": "0.10.1", "cooldowns": 0}`. Exit 2 means stop and check the local server, build, port and path. Comparing the guide with its reported digest checks consistency within that running app. It does not authenticate the server.
 
 **Without a checkout**, copy the expected path into this prompt. Change the port to match the terminal if needed.
 

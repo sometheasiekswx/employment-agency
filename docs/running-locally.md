@@ -13,15 +13,15 @@ Build from the **software checkout**, which contains `pyproject.toml`, `frontend
 | Trying the app with fictional data | Run [one temporary draft](agents.md#make-a-fictional-draft) or [open a populated local demo](demo.md#start-and-reopen). |
 | Missing data, an upgrade or an old snapshot | Stop and check the active folder. Follow [upgrade and recovery](#existing-environments-and-upgrades) before opening a different version. |
 
-For the [manual v0.10.0 installation](#manual-release-installation), use these commands from a new terminal. If you used `run_release.py`, keep using that file instead.
+For the [manual v0.10.1 installation](#manual-release-installation), use these commands from a new terminal. If you used `run_release.py`, keep using that file instead.
 
 ```sh
-cd "$HOME/EmploymentAgency/v0.10.0"
+cd "$HOME/EmploymentAgency/v0.10.1"
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
 ```
 
 ```powershell
-cd "$HOME\EmploymentAgency\v0.10.0"
+cd "$HOME\EmploymentAgency\v0.10.1"
 .\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" serve
 ```
 
@@ -120,21 +120,21 @@ Startup exits with an error if the explicit or remembered folder has no workspac
 
 The [release launcher](../README.md#install-the-published-release) is a single Python file. Use Python 3.11+ with venv and pip. The `-I` flag isolates imports from the current directory and user Python packages. You can replace the Downloads path with the actual location of the file. First installation needs network access.
 
-- **Software** lives in `~/EmploymentAgency/launcher-0.10.0/.venv`. The installed CLI is `.venv/bin/python -I -m employment_agency` from the launcher directory or `.\.venv\Scripts\python.exe -I -m employment_agency` on Windows.
+- **Software** lives in `~/EmploymentAgency/launcher-0.10.1/.venv`. The installed CLI is `.venv/bin/python -I -m employment_agency` from the launcher directory or `.\.venv\Scripts\python.exe -I -m employment_agency` on Windows.
 - **Career data** defaults to `~/Documents/my-career-workspace`. To choose a different new folder on first run, append `--workspace "/absolute/path/to/new-folder"`. A nonempty folder is refused. Use the [upgrade procedure](#existing-environments-and-upgrades) for existing data.
 - **Returning** with the same file reopens the original folder even if you switched folders in the UI. If that database is missing, startup stops. Check your files and backups before going further.
 - **Recovering** from a failed package download takes the same command. If port 8766 is in use, append `--port 0` and open the printed address. If the download was renamed, use its actual filename. The launcher doesn't silently upgrade you to a newer release.
 
 ### Manual release installation
 
-For direct installation of [v0.10.0](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) without the launcher, open a terminal outside any checkout. Use a new career folder. Stop on any error. Pip checks the pinned release digest.
+For direct installation of [v0.10.1](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.1) without the launcher, open a terminal outside any checkout. Use a new career folder. Stop on any error. Pip checks the pinned release digest.
 
 **macOS or Linux**
 
 ```sh
-python3 -m venv "$HOME/EmploymentAgency/v0.10.0/.venv"
-cd "$HOME/EmploymentAgency/v0.10.0"
-.venv/bin/python -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
+python3 -m venv "$HOME/EmploymentAgency/v0.10.1/.venv"
+cd "$HOME/EmploymentAgency/v0.10.1"
+.venv/bin/python -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.1/employment_agency_local-0.10.1-py3-none-any.whl#sha256=03c8ba76faf3b4b208ace5b147e823cda78dfa6e197a83187507e606bd4a481d"
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" init
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
 ```
@@ -143,9 +143,9 @@ cd "$HOME/EmploymentAgency/v0.10.0"
 <summary><strong>Windows PowerShell</strong></summary>
 
 ```powershell
-py -3 -m venv "$HOME\EmploymentAgency\v0.10.0\.venv"
-cd "$HOME\EmploymentAgency\v0.10.0"
-.\.venv\Scripts\python.exe -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
+py -3 -m venv "$HOME\EmploymentAgency\v0.10.1\.venv"
+cd "$HOME\EmploymentAgency\v0.10.1"
+.\.venv\Scripts\python.exe -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.1/employment_agency_local-0.10.1-py3-none-any.whl#sha256=03c8ba76faf3b4b208ace5b147e823cda78dfa6e197a83187507e606bd4a481d"
 .\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" init
 .\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" serve
 ```
@@ -155,6 +155,8 @@ cd "$HOME\EmploymentAgency\v0.10.0"
 For a different release, download the wheel from [GitHub Releases](https://github.com/sometheasiekswx/employment-agency/releases), compare it with that release’s checksum and substitute the local file path in the pip command. Use an installation directory for that version. The wheel includes the browser assets. Codex gate setup scripts require a checkout.
 
 ## Existing environments and upgrades
+
+**Upgrading from the v0.10.0 launcher?** Keep your old launcher and installation. The new launcher is for new workspaces. To keep your existing data, use the [manual v0.10.1 commands](#manual-release-installation) through the pip install step only. Skip `init` and `serve`. In the backup and restore steps below, use the interpreter in `~/EmploymentAgency/launcher-0.10.0/.venv` for the old build and the one in `~/EmploymentAgency/v0.10.1/.venv` for the candidate. After verification, use the new interpreter with `--workspace` and the original folder to reopen it.
 
 A virtual environment belongs to the Python interpreter that created it. Reusing an old `.venv` after changing Python installations can leave stale links or packages. Do not delete a working environment to troubleshoot. Create a separate one, keeping the old installation available:
 
