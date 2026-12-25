@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import {
   Fragment,
   startTransition,
@@ -32,7 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { ApiResponseError, WorkspaceChangedError } from "@/lib/api";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink, useDraft } from "@/components/unsaved";
 import { OpportunityApplication } from "@/features/applications/opportunity-application";
 import { ApplicationVersions } from "@/features/applications/application-versions";
 import {
@@ -68,6 +67,7 @@ import {
   RemovalRecovery,
 } from "./removal-feedback";
 import { useJobRemoval } from "./use-job-removal";
+import { FirstApplication } from "./first-application";
 import { CompanySection } from "./company-section";
 import {
   advertisedSalary,
@@ -614,6 +614,7 @@ export function DiscoverPage() {
     requestedOffset,
     completedRefresh,
   ]);
+  const showFirstSteps = jobsView && !state.jobs.length && !client.hosted && !client.preview;
   const savedQueue = toApplyView && !searching;
   const rankedGroups = useRankedCompanies(
     loading && !rows.length ? undefined : visible, profileId,
@@ -878,9 +879,11 @@ export function DiscoverPage() {
       typeof ResizeObserver === "undefined"
         ? undefined
         : new ResizeObserver(measure);
+    // Stay inside the workspace. Floating notifications resize with the board
+    // and cannot move the inspector, so observing them creates a resize loop.
     for (
       let branch: Element | null = screen;
-      branch && branch !== document.body;
+      branch && branch.parentElement !== document.body;
       branch = branch.parentElement
     ) {
       for (
@@ -1622,9 +1625,9 @@ export function DiscoverPage() {
                         </button>
                       </div>
                     )}
-                    <Link href="/search/">
+                    <GuardedLink href="/search/">
                       Manage profiles and job sources <ArrowUpRight size={14} />
-                    </Link>
+                    </GuardedLink>
                   </div>
                 </details>
               </div>
@@ -1824,7 +1827,8 @@ export function DiscoverPage() {
             ))}
           </div>
         )}
-        {!loading && !visible.length && !inspectorOpen && (
+        {!loading && !inspectorOpen && showFirstSteps && <FirstApplication />}
+        {!loading && !visible.length && !inspectorOpen && !showFirstSteps && (
           <div className="discover-empty">
             <Search size={27} aria-hidden="true" />
             <h2>
@@ -1891,12 +1895,12 @@ export function DiscoverPage() {
                 View To apply
               </button>
             ) : (
-              <Link
+              <GuardedLink
                 className="button discover-primary"
                 href="/search/#add-opportunity"
               >
                 Add opportunities
-              </Link>
+              </GuardedLink>
             )}
           </div>
         )}
@@ -1931,14 +1935,9 @@ export function DiscoverPage() {
                   {stackEmployer && (
                     <div className="discover-stack-heading">
                       <span>2 of 2 selected</span>
-                      <Link
-                        href={employerQueueHref(stackEmployer)}
-                        onNavigate={(event) => {
-                          if (!canLeave()) event.preventDefault();
-                        }}
-                      >
+                      <GuardedLink href={employerQueueHref(stackEmployer)}>
                         Change selections
-                      </Link>
+                      </GuardedLink>
                     </div>
                   )}
                   {opportunities.map((row, index) => {
@@ -2219,6 +2218,7 @@ export function DiscoverPage() {
           animateInteractions={animateInteractions}
           motionRevision={motionRevision}
           row={selected}
+          profile={profile}
           recommendation={groups.find(({ picks }) => picks.has(selected.job.id))?.picks.get(selected.job.id)}
           application={selectedApplication}
           panel={panel}

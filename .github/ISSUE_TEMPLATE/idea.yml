@@ -1,0 +1,20 @@
+name: Suggest an improvement
+description: Describe a task that could be easier for job seekers, agents or contributors.
+body:
+  - type: markdown
+    attributes:
+      value: This is public. Use fictional examples and keep personal records, workspace paths and credentials private.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the point where the current workflow gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What would a good result look like?
+      description: Include a small example and any permissions or privacy concerns.
+    validations:
+      required: true

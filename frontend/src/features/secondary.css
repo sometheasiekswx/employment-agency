@@ -410,7 +410,7 @@
   margin-top: 1.5rem;
 }
 
-.search-preferences-page #add-opportunity {
+.search-preferences-page :is(#search-profiles, #add-opportunity) {
   scroll-margin-top: 1.5rem;
 }
 

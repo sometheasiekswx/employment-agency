@@ -1,5 +1,6 @@
 from pathlib import Path
 import argparse
+import errno
 import json
 import sys
 from .store import Workspace, restore, encode, migrate_sqlite, restore_snapshot
@@ -15,14 +16,16 @@ PARAMETERLESS_ACTIONS = frozenset({'snapshot-status', 'company-avoid', 'company-
 
 def main(argv=None):
     p = argparse.ArgumentParser(
-        description="Private career workspace; external applications require explicit approval"
+        description="Private career workspace. External applications require explicit approval.",
+        epilog="First run: use --workspace PATH init, then --workspace PATH serve. "
+               "Stop the app before running other CLI commands on the same workspace."
     )
     p.add_argument(
         "--workspace", help="Career workspace folder; defaults to the remembered folder or workspace/"
     )
     sub = p.add_subparsers(dest="command", required=True)
-    serve = sub.add_parser("serve")
-    serve.add_argument("--port", type=int, default=8766)
+    serve = sub.add_parser("serve", help="Open the local web app and remember the folder on successful startup")
+    serve.add_argument("--port", type=int, default=8766, help="Default 8766. Use 0 to choose a free port.")
     serve.add_argument('--frontend-origin', help='Development only: exact http://127.0.0.1:PORT origin for a Next.js dev proxy')
     serve.add_argument('--tailscale-origin', help='Private Serve access: exact https://MACHINE.TAILNET.ts.net origin')
     serve.add_argument('--tailscale-user', help='Private Serve access: exact Tailscale owner login; requires --tailscale-origin')
@@ -43,13 +46,14 @@ def main(argv=None):
     sub.add_parser('disconnect-gmail', help='Remove local Gmail credentials from macOS Keychain')
     sub.add_parser('apply-doctor', help='Check optional local application dependencies without contacting employers')
     sub.add_parser('init', help='Initialize a career workspace at an explicit --workspace path')
-    sub.add_parser("state")
-    act = sub.add_parser("action")
+    sub.add_parser("state", help="Print private workspace data as JSON")
+    act = sub.add_parser("action", help="Run one CLI operation on the selected workspace",
+                         epilog="Examples: action snapshot-status, action company-avoid, action rank --input rank.json")
     act.add_argument("operation")
     act.add_argument("--input", help="Read JSON from a file or pipe it on stdin; optional for snapshot-status, company-avoid, company-logo-inventory and research-workflow")
-    export = sub.add_parser("export")
+    export = sub.add_parser("export", help="Write a private backup ZIP to a new path")
     export.add_argument("destination")
-    res = sub.add_parser("restore")
+    res = sub.add_parser("restore", help="Restore a backup ZIP into a new folder")
     res.add_argument("archive")
     res.add_argument("destination")
     res.add_argument('--sqlite', action='store_true', help='Restore a legacy archive as a SQLite workspace')
@@ -64,6 +68,8 @@ def main(argv=None):
     migration.add_argument('destination')
     migration.add_argument('--settings', help='JSON workspace settings file')
     a = p.parse_args(argv)
+    if a.command == 'serve' and not 0 <= a.port <= 65535:
+        p.error('Use --port 0 to 65535. Port 0 chooses a free port.')
     if a.command in ('serve', 'dev'):
         from .server import validate_tailscale_access
         try:
@@ -151,6 +157,11 @@ def main(argv=None):
             p.error('Expected a JSON object for action input.')
     try:
         path, create = selected_workspace(a.workspace)
+        if create and a.command in ('action', 'state', 'export'):
+            # Never return empty research results or write records to a new fallback folder.
+            create = False
+            if not (path / 'workspace.sqlite3').is_file() and not (path / 'state.json').is_file():
+                p.error('No workspace selected. Put --workspace PATH before the command. Use init for a new folder.')
         if a.command == 'init':
             settings(path)
         w = Workspace(path, create=create or a.command == 'init', sqlite=True)
@@ -180,17 +191,26 @@ def main(argv=None):
                 finally:
                     http.server_close()
             except OSError as exc:
+                if exc.errno == errno.EADDRINUSE:
+                    p.exit(2, f'Application not started: port {a.port} is busy. Stop the other app or append --port 0.\n')
                 p.exit(2, f'Application not started: {exc}\n')
         elif a.command == "state":
             sys.stdout.buffer.write(encode(service.state()))
         elif a.command == "export":
-            print(w.export(a.destination))
+            try:
+                print(w.export(a.destination))
+            except (ValueError, OSError) as exc:
+                p.exit(2, f'Backup not created: {exc}. Use a new ZIP filename in a writable, private folder.\n')
         else:
             try:
                 result = service.action(a.operation, body)
             except ResearchIncomplete as exc:
                 sys.stdout.buffer.write(encode(exc.result))
                 p.exit(2, f'{exc}\n')
+            except KeyError as exc:
+                p.exit(2, f'Action {a.operation} failed: missing field {exc}. Check the JSON object.\n')
+            except (ValueError, OSError) as exc:
+                p.exit(2, f'Action {a.operation} failed: {exc}\n')
             if a.operation == "discovery-start":
                 result = service.discovery.wait()
             if service.worker:

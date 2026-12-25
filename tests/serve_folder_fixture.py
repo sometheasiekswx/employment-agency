@@ -14,6 +14,7 @@ from fixture_folder import fixture_folder
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--port', type=int, default=8774)
+    parser.add_argument('--sqlite', action='store_true')
     args = parser.parse_args()
     with fixture_folder(prefix='employment-agency-folder-browser-') as temp:
         root = Path(temp).resolve()
@@ -34,7 +35,7 @@ if __name__ == '__main__':
                 raise ValueError('Fixture selection must be a directory inside its temporary root')
             return target
 
-        workspace = Workspace(root / 'primary')
+        workspace = Workspace(root / 'primary', sqlite=args.sqlite)
         http = server(Service(workspace), args.port)
         try:
             with patch('employment_agency.server.choose_folder', side_effect=choose):

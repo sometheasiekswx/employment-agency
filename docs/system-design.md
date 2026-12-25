@@ -1,6 +1,6 @@
 # Employment Agency system design
 
-Source baseline: current `main`, reviewed 16 November 2026. Package metadata is 0.7.0; source changes after the tagged 0.7.0 wheel include SQLite schema 7 and the current company board. This document describes implemented source behavior. An installed wheel or hosted deployment has its own accepted revision; see [local installation and recovery](running-locally.md), [hosted pilot status](hosted-pilot.md) and [public-demo deployment](public-demo-deployment.md).
+This guide describes the source checkout. [Package metadata](../pyproject.toml) identifies the base release and the [changelog](../CHANGELOG.md) lists unreleased changes. An installed wheel or hosted deployment has its own accepted revision; see [local installation and recovery](running-locally.md), [hosted pilot status](hosted-pilot.md) and [public-demo deployment](public-demo-deployment.md).
 
 ## Purpose and invariants
 
@@ -62,6 +62,8 @@ Vercel bootstraps Python dependencies before its configured frontend build. `[to
 | `public_catalog.py`, `public_preview.py`, `frontend/src/lib/public-preview.ts`, `public-listings.ts`, `demo-*.ts` | Reviewed public catalog, sample dataset and browser-only public-demo interactions |
 
 ## Local startup and workspace selection
+
+[start.py](../start.py) bootstraps a checkout with a local virtual environment and packaged frontend. Its explicit `--workspace` route keeps personal data outside the checkout. The underlying CLI also supports legacy workspaces. `action`, `state` and `export` require an existing workspace, so a missing default cannot produce a misleading empty company lookup.
 
 The CLI selects an explicit `--workspace`, otherwise the remembered location in `$EA_CONFIG_HOME/location.json` (default `~/.config/employment-agency`), otherwise a default workspace. A source checkout normally defaults to its ignored `workspace/`. An installed package outside a checkout defaults to `~/EmploymentAgency/workspace`. Use `--workspace PATH init` to create a workspace at an explicit path. Startup remembers the selected folder after binding its port. `workspace.lock.json` records a user's accepted installation.
 

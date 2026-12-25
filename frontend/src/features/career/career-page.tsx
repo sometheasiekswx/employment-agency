@@ -9,6 +9,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { ContextHelp } from "@/components/context-help";
+import { GuardedLink } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 import {
   Action,
@@ -362,6 +363,19 @@ export function CareerPage() {
                       : needsReview.length
                         ? "Review imported statements and resolve conflicting claims before using them in an application."
                         : "Import a resume below, or add experience and skills, then confirm the facts you want to use."}
+                  </p>
+                )}
+                {!preview && !client.hosted && !masterNeedsReview && confirmed.length > 0 && !state.jobs.length && (
+                  <p>
+                    {!identity.name?.trim() ? (
+                      <a href="#career-details">Add your name for the CV</a>
+                    ) : (
+                      <GuardedLink
+                        href={state.profiles.length ? "/search/#add-opportunity" : "/search/#search-profiles"}
+                      >
+                        {state.profiles.length ? "Add your first job" : "Choose roles and locations"}
+                      </GuardedLink>
+                    )}
                   </p>
                 )}
               </div>

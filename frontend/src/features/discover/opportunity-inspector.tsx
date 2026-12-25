@@ -2,7 +2,6 @@
 
 import { JobDescription } from "@/features/search/job-description";
 
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -31,9 +30,9 @@ import { CompanyMark, employerLogo } from "./company-mark";
 import { OpportunityListingLink } from "./opportunity-listing-link";
 import { useNotifications } from "@/components/notification-center";
 import { Action } from "@/components/controls";
-import { useDraft } from "@/components/unsaved";
+import { GuardedLink, useDraft } from "@/components/unsaved";
 import { displayDate, safeUrl } from "@/lib/format";
-import type { Application, Fact, RankedJob } from "@/lib/models";
+import type { Application, Fact, Match, Profile, RankedJob } from "@/lib/models";
 import {
   advertisedSalary,
   remainingEvidenceGaps,
@@ -153,6 +152,7 @@ interface InspectorProps {
   pendingRestricted?: boolean;
   pendingCapacity?: string;
   row: RankedJob;
+  profile?: Profile;
   recommendation?: string;
   application?: Application;
   facts: Fact[];
@@ -229,8 +229,39 @@ function CopyJobReference({ job }: { job: RankedJob["job"] }) {
   );
 }
 
+function PreparationHelp({ match, profile }: { match: Match; profile?: Profile }) {
+  if (!profile)
+    return (
+      <>
+        <GuardedLink href="/search/#search-profiles">Create a search profile</GuardedLink>
+        {" "}to assess this role and prepare a draft.
+      </>
+    );
+  if (match.hard_conflicts.length) return match.hard_conflicts[0];
+  if (match.has_matching_facts === false)
+    return (
+      <>
+        No matching confirmed experience. Review the requirements and your{" "}
+        <GuardedLink href="/career/#import-resume">Career profile</GuardedLink>.
+      </>
+    );
+  return (
+    <>
+      {match.stretch && !profile.include_stretch && (
+        <>Check the requirements and your evidence, or choose “Include stretch roles with missing evidence”. </>
+      )}
+      {match.unknowns.length > 0 && !profile.include_unknown && (
+        <>{match.unknowns[0]}. To draft while checks are open, choose “Prepare drafts when eligibility or other checks need confirmation”. </>
+      )}
+      <GuardedLink href="/search/#search-profiles">Edit {profile.name}</GuardedLink>
+      {" "}and save the profile. Verify eligibility before applying.
+    </>
+  );
+}
+
 export function OpportunityInspector({
   row,
+  profile,
   recommendation,
   application,
   facts,
@@ -699,18 +730,18 @@ export function OpportunityInspector({
       )}
     </>
   );
-  const preparationNote = !application && (preview ? (
+  const needsProfile = !profile && !assessmentAvailable && canChangePending;
+  const blocked = rankingCurrent && !match.eligible_for_preparation;
+  const preparationNote = !application && (preview || needsProfile || blocked) && (
     <p className="discover-preparation-note">
-      Uses the résumé selected in{" "}
-      <Link href="/career/#import-resume">Career profile</Link>.
-    </p>
-  ) : rankingCurrent && !match.eligible_for_preparation ? (
-    <p className="discover-preparation-note">
-      {match.hard_conflicts[0] || (
-        <>Review role requirements or <Link href="/search/">search preferences</Link> before preparing a draft.</>
+      {preview ? (
+        <>Uses the résumé selected in{" "}
+          <GuardedLink href="/career/#import-resume">Career profile</GuardedLink>.</>
+      ) : (
+        <PreparationHelp match={match} profile={profile} />
       )}
     </p>
-  ) : null);
+  );
   const content = (
     <>
       <div
@@ -938,10 +969,10 @@ export function OpportunityInspector({
               <RotateCcw size={17} /> Restore role
             </Action>
           ) : application ? null : job.prior_application === "rejected" ? (
-            <Link className="button discover-primary" href="/?section=rejected">
+            <GuardedLink className="button discover-primary" href="/?section=rejected">
               <FileText size={17} />
               View application records
-            </Link>
+            </GuardedLink>
           ) : historicalSubmission ? null : (
             <Action
               previewAllowed

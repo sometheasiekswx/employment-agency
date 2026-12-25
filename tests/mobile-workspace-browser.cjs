@@ -92,7 +92,7 @@ async function drag(page, control, delta, session) {
     }
     const browser = await engine.launch(
       engine === chromium
-        ? { channel: "chrome", headless: true }
+        ? { channel: process.env.BROWSER_CHANNEL || "chrome", headless: true }
         : { headless: true },
     );
     try {

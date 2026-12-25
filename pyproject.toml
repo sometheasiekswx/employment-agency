@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "employment-agency-local"
 version = "0.10.0"
-description = "Local-first, evidence-grounded job application workspace"
+description = "Local job search, resume and cover letter drafting, and application tracking for job seekers"
+keywords = ["job-search", "job-application-tracker", "resume-builder", "cover-letter", "local-first", "ai-agents"]
 requires-python = ">=3.11"
 license = "MIT"
 dependencies = [
@@ -15,6 +16,11 @@ dependencies = [
 [project.optional-dependencies]
 discovery = ["playwright>=1.56,<2"]
 apply = ["playwright>=1.56,<2", "keyring>=25,<27", "google-auth-oauthlib>=1.2,<2"]
+[project.urls]
+Repository = "https://github.com/sometheasiekswx/employment-agency"
+Documentation = "https://github.com/sometheasiekswx/employment-agency/tree/main/docs"
+Issues = "https://github.com/sometheasiekswx/employment-agency/issues/new/choose"
+Security = "https://github.com/sometheasiekswx/employment-agency/blob/main/SECURITY.md"
 [project.scripts]
 employment-agency = "employment_agency.cli:main"
 [tool.uv]

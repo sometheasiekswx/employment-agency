@@ -57,3 +57,10 @@ it("focuses the anchor within a mounted search page without replacing dirty form
   expect(input).toHaveValue("https://example.com/jobs/unsaved");
   expect(run).not.toHaveBeenCalled();
 });
+
+it("focuses the search profile section when arriving from the first steps", () => {
+  window.history.replaceState(null, "", "/search/#search-profiles");
+  render(<SearchPage />);
+  expect(screen.getByRole("heading", { name: "Search profiles" })).toHaveFocus();
+  expect(run).not.toHaveBeenCalled();
+});

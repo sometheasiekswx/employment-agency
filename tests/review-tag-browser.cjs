@@ -16,7 +16,7 @@ const {
 (async () => {
   const base = process.env.TEST_URL;
   assert.match(base || "", /^http:\/\/127\.0\.0\.1:\d+$/);
-  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome", headless: true });
   const evidence = "output/playwright/review-tag/bell-toggle";
   fs.mkdirSync(evidence, { recursive: true });
   try {

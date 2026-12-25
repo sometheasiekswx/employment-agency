@@ -7,9 +7,7 @@
 
 # Employment Agency
 
-**Your next move, with the evidence in view.**
-
-Find roles in your chosen locations, assess the match and prepare applications you control.
+**Compare jobs, draft a CV and cover letter from confirmed experience, and keep a copy of exactly what you sent.**
 
 <p>
   <a href="https://github.com/sometheasiekswx/employment-agency/actions/workflows/check.yml"><img src="https://github.com/sometheasiekswx/employment-agency/actions/workflows/check.yml/badge.svg" alt="Checks"></a>
@@ -17,19 +15,24 @@ Find roles in your chosen locations, assess the match and prepare applications y
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-26272A" alt="MIT licence"></a>
 </p>
 
-[**Explore the live demo →**](https://employment-agency-demo.vercel.app/discover/)
-
-Reviewed employer listings · Tab-local drafts · No sign-in
-
-[The workspace](#the-workspace) · [Run locally](#run-locally) · [Test locally](#test-locally) · [Use your agent](#use-your-agent) · [Documentation](#documentation)
+[**Try the live demo**](https://employment-agency-demo.vercel.app/discover/) · [Install](#run-locally) · [Give this to an agent](#use-your-agent) · [Contribute](CONTRIBUTING.md) · [All guides](docs/README.md)
 
 </div>
 
-The walkthroughs below were recorded in the public demo. You can explore reviewed employer listings, see how roles match the public résumé, and prepare editable CV and cover-letter drafts. Imported résumés and new drafts stay in the current tab. [Demo data and recording details](docs/demo.md)
+Employment Agency is a local job search and application tracker for **job seekers**. It runs in your browser on your computer. Importing a resume, comparing a pasted advert and drafting documents locally need no account, AI subscription or API key.
 
-### Desktop · Keep the shortlist in view
+## What it does and what it doesn't do
 
-Compare roles by company, filter by location and inspect supporting evidence in the same workspace. Company headers show verified logos when available and initials otherwise; opening a role keeps its details beside the board.
+| It helps you | Where it stops |
+| --- | --- |
+| Collect jobs from adverts, links and [supported sources](docs/running-locally.md#find-new-jobs) you choose | It isn't a recruitment agency, an employer job board or a background search service. It doesn't cover every vacancy or get around sign-ins. |
+| Compare requirements with experience you confirm and see gaps | Text matches don't verify qualifications, work rights or sponsorship. There is no ATS score or guarantee of an interview. |
+| Draft a CV and cover letter, edit them and keep a history of the versions you used | It won't verify the truth of your resume or know what you sent elsewhere. Check each claim and record manual submissions yourself. |
+| Shortlist jobs, apply yourself or start [optional assisted submission](docs/apply-for-me.md) | Saving and drafting send nothing to employers. Starting **Apply for me** on a configured local installation authorizes disclosure and submission for the selected roles. Unsupported sites can require your help. |
+
+Your career folder contains personal data. Keep it private and back it up. Online discovery contacts external services. Review [data boundaries and permissions](SECURITY.md) before connecting tools.
+
+**Try it in one tab.** Open the [demo](https://employment-agency-demo.vercel.app/discover/), choose a role, check **Career evidence**, then choose **Apply later** and open **To apply**. Use the sample profile. New drafts disappear on reload, while shortlist choices can persist in this browser. [Demo privacy and recordings](docs/demo.md)
 
 <a href="https://employment-agency-demo.vercel.app/discover/">
   <picture>
@@ -39,6 +42,121 @@ Compare roles by company, filter by location and inspect supporting evidence in 
 </a>
 
 [Full desktop GIF](docs/media/discover-review.gif) · [Static preview](docs/media/discover-review.png)
+
+## Run locally
+
+Your software folder holds the app. Your **private career workspace** holds your resume, jobs and applications. Choose a new folder outside the software and any public repository. The examples use `Documents/my-career-workspace`. If you already have career data, [back up and test a restored copy before upgrading](docs/running-locally.md#existing-environments-and-upgrades).
+
+| Choose your starting point | What you need |
+| --- | --- |
+| [Install the published release](#install-the-published-release) | [Python 3.11+](https://www.python.org/downloads/) with pip and venv |
+| [Run this checkout](#set-up-once) for the new checklist and launcher | Python 3.11+, [Node.js 24+ with npm](https://nodejs.org/) and [Git](https://git-scm.com/downloads) to clone |
+| [Try a fictional draft or change the code](CONTRIBUTING.md#first-checkout) | The same source tools. No personal data needed |
+
+### Install the published release
+
+For a **new workspace**, open [run_release.py](run_release.py) and select **Download raw file**. Save it as `run_release.py` in Downloads. You can inspect the script before running it. Open a terminal and use the command for your platform.
+
+**macOS or Linux**
+
+```sh
+python3 -I "$HOME/Downloads/run_release.py"
+```
+
+**Windows PowerShell**
+
+```powershell
+py -3 -I "$HOME\Downloads\run_release.py"
+```
+
+The first run installs the [v0.10.0 wheel](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) and its dependencies into an isolated environment. Pip checks the release SHA-256. No Git or Node.js is needed. The wheel has the interface from that tag. [See what changed since release](CHANGELOG.md#unreleased).
+
+Open the address printed in the terminal and follow [your first draft](#your-first-draft). **Repeat the same command to return.** The launcher keeps its own workspace path. [Choose another location, recover or install manually](docs/running-locally.md#install-a-release-wheel)
+
+<a id="quickstart"></a>
+
+### Set up once
+
+**For the current source**, clone the repo and run [start.py](start.py). Already in a checkout? Run just the last line. The launcher builds the UI, installs Python packages in `.venv`, creates a new SQLite workspace if needed and starts the app. Repeat the last line from this folder to reopen it.
+
+```sh
+git clone --depth 1 https://github.com/sometheasiekswx/employment-agency.git
+cd employment-agency
+python3 start.py --workspace "$HOME/Documents/my-career-workspace"
+```
+
+<details>
+<summary><strong>Windows PowerShell</strong></summary>
+
+```powershell
+git clone --depth 1 https://github.com/sometheasiekswx/employment-agency.git
+cd employment-agency
+py -3 start.py --workspace "$HOME\Documents\my-career-workspace"
+```
+
+</details>
+
+If setup is interrupted, fix the reported problem and repeat the same command. Completed steps with unchanged inputs are reused. [Recover a damaged environment](docs/running-locally.md#resume-or-repair-source-setup)
+
+Use `python3 start.py --check` to check prerequisites before installation. On Windows replace `python3` with `py -3`. [Build steps and troubleshooting](docs/running-locally.md#install-from-source) · [Before and after, with reproducible checks](docs/first-run.md)
+
+## Your first draft
+
+[Watch a fictional resume become a draft](docs/media/first-run.mp4) · [Screenshots, test steps and transcript](docs/first-run.md)
+
+Open **[http://127.0.0.1:8766](http://127.0.0.1:8766)** and choose **Use this workspace** after checking the folder. Leave the terminal running. **Ctrl+C** stops the app. If the port is busy, append `--port 8767` and open the printed address. Use `127.0.0.1` exactly.
+
+1. **Career profile → Import resume**. Choose **Import for review**, then **Review master changes**. Confirm only accurate statements. Save your name and contact information under **Your details**.
+2. **Search preferences → Create your first profile**. Name it and add target roles and locations. Pasted adverts usually have unverified availability. If you want to draft while checks are open, select **Prepare drafts when eligibility or other checks need confirmation**. Choose **Save profile**.
+3. **Add opportunity → Paste an advert or add details manually**. Enter the title, advert, employer, location and source URL. Copy the advert’s **Requirements** one per line. Choose **Save job → View saved role**.
+4. **Prepare application** opens a draft. Review the CV and cover letter. Verify eligibility and availability before applying.
+
+**Button disabled?** Check **Career evidence** and **Listing details** first. You need matching confirmed experience. With the default settings, unknowns and missing evidence can each block a draft. [Review the options and reopen the saved role](docs/getting-started.md#if-prepare-application-is-disabled).
+
+Drafting sends nothing. **Apply for me** authorizes a configured agent to prepare and submit for the selected roles. [Understand the permissions](docs/apply-for-me.md) before starting it.
+
+## Use your agent
+
+Paste this into a coding agent with terminal access for a first run without personal data.
+
+```text
+Use https://github.com/sometheasiekswx/employment-agency in a fresh checkout.
+Read AGENTS.md and CONTRIBUTING.md. Run python3 start.py --check, then
+python3 start.py --smoke (Windows: py -3). Report the JSON result or the
+first failing step. Use only the disposable fictional example. Do not open
+my career data, connect providers, research employers or submit anything.
+```
+
+**Want the agent to set up your own workspace?** Use the [local installation prompt](docs/agents.md#start-a-new-workspace) with your chosen folder.
+
+**Already installed, including from a wheel?** Start the local app and run the [read-only connection check](docs/agents.md#check-a-running-app). For a real search, choose your profile and use **Jobs → Copy AI research prompt**. It includes your local connection and the matching research guide. Share it only with a trusted agent on the same machine. [Agent workflow and limits](docs/agents.md#research-five-companies)
+
+### Enable the Codex job research gate
+
+Optional, for Codex users with the source checkout and an initialized private SQLite workspace. Use the same workspace path and port as the running app.
+
+```sh
+.venv/bin/python scripts/setup-codex-job-research-gate.py --workspace "$HOME/Documents/my-career-workspace"
+```
+
+This changes the workspace's Codex configuration and disables native hosted WebSearch. Open the **career workspace** in Codex and review and trust both project hooks. [Verification, Windows instructions and tool coverage](docs/agents.md#enable-the-codex-job-research-gate)
+
+## Test locally
+
+From the source checkout, `python3 start.py --smoke` creates a temporary SQLite workspace and verifies a fictional draft with two PDFs and zero submissions. [First contribution, targeted tests and full checks](CONTRIBUTING.md#first-checkout) · [Report a problem](https://github.com/sometheasiekswx/employment-agency/issues/new/choose) · [Security](SECURITY.md)
+
+## The workspace
+
+| To do this | Go here |
+| --- | --- |
+| Bring in jobs from your own sources | [Search preferences → Find new jobs](docs/running-locally.md#find-new-jobs) |
+| Save, remove or recover a role | **Jobs → Apply later → To apply** or **Applications → Removed → Restore** |
+| Submit yourself and keep a record | [Open application site → I've applied](docs/getting-started.md#6-apply-and-record-what-happened) |
+| Compare exact document versions | [History and document editing](docs/document-editor.md) |
+| Move your data to another machine | [Settings → Export private workspace](docs/running-locally.md#back-up-without-upgrading) |
+
+<details>
+<summary><strong>Watch the mobile walkthrough</strong></summary>
 
 ### Mobile · Search, assess, swipe
 
@@ -57,155 +175,7 @@ Search as you type. Swipe anywhere in the partial sheet to expand or close. Keep
   <a href="docs/media/mobile-review.gif">Full mobile GIF</a> · <a href="docs/media/mobile-review.png">Static preview</a>
 </p>
 
-## The workspace
-
-| View                   | What you can do                                                                                             |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Opportunities**      | Compare roles, prepare a CV, apply yourself or queue roles for your agent in one role workspace.             |
-| **Career profile**     | Import your résumé, confirm experience and retain its sources.                                              |
-| **Search preferences** | Choose roles, locations and work models; manage sources and matching.                                       |
-| **History**            | Open the exact preserved version of a document.                                                             |
-| **Settings**           | Choose Dark, Light or System, select a workspace, manage consent and export a backup.                       |
-
-Assessments keep evidence, gaps and unknowns visible. The company board puts the job title first, with Remove and Apply later stacked beside it and status beside location. Company logos appear in headers and opened details. Work-rights uncertainty stays in the details, with other relevant cautions available in the preview. Keyboard navigation stays immediate; motion follows your reduced-motion preference.
-
-Saving or removing a role keeps the remaining companies in their columns and preserves review order. A new search, filter, profile or responsive column count can start a new layout. Companies with more than two suitable distinct roles can show two evidence-backed highlights while retaining the other roles; these recommendations do not choose applications for you.
-
-**Clear the shortlist without losing your records.** Remove a role from Opportunities or Applications and continue with the next one. Open Applications → Removed to review its documents and activity, add a reason or restore it to its previous lists.
-
-**Search every source together.** Type a title, company or skill to search Jobs, To apply, Applications and Removed, including earlier application queues. Each result shows its source labels. Use the source filters and matching counts to narrow the results; clear the search to return to your browsing view.
-
-**Prepare application → CV → Open application site → I've applied.** The CV opens automatically, and the original job listing stays available alongside documents and activity. In **Jobs**, choose **Apply later** to keep a role in **To apply** through CV preparation. Open a role to apply yourself or use [Apply for me](docs/apply-for-me.md) when a supported runtime and application channel are available. Starting authorizes preparation and submission for that role. Missing information or access pauses the run for your help. **Copy AI application prompt** in **To apply** copies the handoff for the whole pending queue. Saving, preparing a draft and copying leave submission authority with the user.
-
-## Run locally
-
-Start here to use the app for your own job search. Your **software folder** contains the app; your **career workspace** contains your CV, preferences and applications. Keep the career workspace outside this public repository. No provider API key is needed to import a CV, save jobs or prepare documents.
-
-You need Git, **Python 3.11+**, and **Node.js 24+ with npm** to build from source. Check `python3 --version` and `node --version` first. A [prebuilt release wheel](https://github.com/sometheasiekswx/employment-agency/releases) already includes the frontend and needs only Python; see [wheel installation](docs/running-locally.md#install-a-release-wheel). This README describes current `main`; a tagged wheel contains the features at its release, so check its release notes before choosing an installation.
-
-<a id="quickstart"></a>
-
-### Set up once
-
-On macOS or Linux, open Terminal in the parent folder where you want the software. Run each command successfully before continuing. If you already cloned the repository, open its folder and start at `python3 -m venv .venv`.
-
-```sh
-git clone https://github.com/sometheasiekswx/employment-agency.git
-cd employment-agency
-python3 -m venv .venv
-npm --prefix frontend ci --ignore-scripts
-npm --prefix frontend run build
-.venv/bin/python -m pip install .
-.venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" init
-```
-
-The last command creates your private SQLite career workspace. Replace that path with another **new folder** if you prefer. To open an existing workspace, skip `init` and use its path when starting the app. A Git clone of a SQLite workspace contains its readable snapshot rather than its live database; [restore the snapshot into a new folder](docs/running-locally.md#sqlite-workspaces-and-backups) before opening it.
-
-<details>
-<summary>Windows PowerShell commands</summary>
-
-```powershell
-git clone https://github.com/sometheasiekswx/employment-agency.git
-cd employment-agency
-py -3 -m venv .venv
-npm --prefix frontend ci --ignore-scripts
-npm --prefix frontend run build
-.\.venv\Scripts\python.exe -m pip install .
-.\.venv\Scripts\python.exe -m employment_agency --workspace "$env:USERPROFILE\Documents\my-career-workspace" init
-.\.venv\Scripts\python.exe -m employment_agency --workspace "$env:USERPROFILE\Documents\my-career-workspace" serve
-```
-
-Use an installed Python 3.11 or newer. No virtual-environment activation is required.
-
 </details>
-
-### Start the app
-
-Run this from the software folder each time:
-
-```sh
-.venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
-```
-
-Open **http://127.0.0.1:8766** and choose **Use this workspace** on first launch. Leave the terminal running; **Ctrl+C** stops the app. If port 8766 is busy, append `--port 8767` and open `http://127.0.0.1:8767`. Use `127.0.0.1`, because `localhost` is not accepted by the local server.
-
-### Set up your job search
-
-1. Under **Career profile → Import resume**, choose PDF, DOCX, TXT, Markdown or TeX. Keep **Use this file as my master resume** checked and click **Import for review**. Choose **Review master changes**, review the proposed facts and confirm the ones you want to use. Check the contact details under **Your details**.
-2. **Search preferences:** in **Create your first profile**, enter target roles and locations in priority order. Separate locations with commas or new lines. Put Remote or Hybrid in **Work arrangements**. Only record work rights you can confirm, then click **Save profile**.
-3. In **Search preferences**, use **Find new jobs** with a public careers URL or configured source, or **Add opportunity** to paste an advert. Open **Jobs** to compare the imported roles and see any preference mismatches. Choose **Apply later** to keep a role in **To apply**.
-4. Open a role and choose **Prepare application**. Review its CV and cover letter, then use **Open application site** to apply yourself. Return to **I've applied** to record the submission and its evidence. **Apply for me** starts a configured agent and authorizes submission for the selected roles.
-
-[Full first-application walkthrough](docs/getting-started.md) · [Codex gate setup](#enable-the-codex-job-research-gate) · [Backup and restore](docs/running-locally.md#back-up-without-upgrading)
-
-[Change the app with live development](CONTRIBUTING.md#live-frontend-development) · [Try fictional sample jobs](docs/demo.md#existing-cli-demo) · [Private iPhone access via Tailscale](docs/tailscale.md).
-
-The built app uses the last frontend build. After editing UI source, build again and restart; use the developer workflow for automatic refresh. Installing or rebuilding the software does not upgrade another running installation. [Upgrade and recovery](docs/running-locally.md#existing-environments-and-upgrades)
-
-## Test locally
-
-After setup, run these from the software checkout. Stop the dev server before rebuilding.
-
-```sh
-npm --prefix frontend run typecheck
-npm --prefix frontend run lint
-npm --prefix frontend test
-npm --prefix frontend run build
-.venv/bin/python -m unittest discover -s tests -q
-```
-
-The Python checks use the built frontend. For end-to-end checks with fictional data, see [browser test setup](CONTRIBUTING.md#browser-checks).
-
-## Use your agent
-
-Codex, Claude Code or another coding agent can research jobs through the local CLI and API.
-
-### Enable the Codex job research gate
-
-After initializing your private SQLite career workspace, run this from the software checkout. On Windows, use `.\.venv\Scripts\python.exe` in place of `.venv/bin/python`.
-
-```sh
-.venv/bin/python scripts/setup-codex-job-research-gate.py --workspace "$HOME/Documents/my-career-workspace"
-```
-
-Keep the app running with that workspace. Open the **career workspace folder** as a local Codex project, then review and trust the `UserPromptSubmit` and `PreToolUse` project hooks. Setup files alone do not enable trusted hooks. Use `--port 8767` here too if you changed the API port.
-
-With trusted hooks enabled, a failed `GET /api/company-avoid` blocks supported search and browser calls, including follow-ups. Setup disables native hosted WebSearch in this project because it bypasses these hooks. This gate is a check for supported tools, not a network sandbox. [Verify setup, tool coverage and recovery](docs/agents.md#enable-the-codex-job-research-gate)
-
-### Agent brief
-
-```text
-Help me prepare applications using Employment Agency.
-Read README.md, CONTRIBUTING.md and docs/agents.md in the software checkout.
-My private career workspace is: /absolute/path/to/my-private-workspace
-
-Check existing facts, profiles and decisions before making changes.
-Before each job search or follow-up, run the local company-avoid lookup in docs/agents.md.
-Research five eligible hiring companies in my chosen locations. Prioritize employers
-where I have never applied. Check each accessible official careers source. For the whole
-search, present at most five jobs in total: the best fits across different but related
-role types, with source URLs, checked dates, unknowns and the omitted count.
-Check each hiring employer with company-research-check before its targeted fetch.
-Read the running app's /api/research-workflow guide (or action research-workflow).
-Start company-research-start for the selected workspace and profile; pass its
-research_id to source checks, logo attempts and the final completion check.
-Attempt each company's official logo and retain source evidence; report missing assets.
-When a company has more than two suitable distinct roles, save exactly two supported
-company highlights and retain the other roles. Run company-research-complete for the
-current workspace, profile, research_id, all checked job IDs and that shortlist before reporting
-research complete. Require completion.ready and report completion.gaps honestly.
-Use confirmed experience, preserve document versions and ask about unknowns.
-Stop before paid requests, uploads, sending or submission.
-Keep personal data out of the public repository and its screenshots.
-```
-
-[Agent cookbook, operations and provider consent](docs/agents.md).
-
-## Documentation
-
-[First application](docs/getting-started.md) · [Local setup and troubleshooting](docs/running-locally.md) · [Connected agent setup](docs/apply-for-me.md) · [Contributing](CONTRIBUTING.md) · [System design](docs/system-design.md) · [Design system](DESIGN.md) · [Document editing](docs/document-editor.md) · [Security](SECURITY.md) · [Deployment and recovery](docs/public-demo-deployment.md) · [Private hosted pilot](docs/hosted-pilot.md)
-
-[Documentation index](docs/README.md) separates current guides from dated implementation and verification records. [Changelog](CHANGELOG.md) distinguishes source updates from tagged releases.
 
 <details>
 <summary>See document review and preserved history</summary>
@@ -220,5 +190,9 @@ Keep personal data out of the public repository and its screenshots.
 [Full documents GIF](docs/media/application-documents.gif) · [Static document preview](docs/media/application-documents.png) · [Capture provenance](docs/demo.md#current-interface-gifs)
 
 </details>
+
+## Documentation
+
+[All guides](docs/README.md) · [System design](docs/system-design.md) · [Design system](DESIGN.md) · [Private phone access](docs/tailscale.md) · [Native wrappers](mobile/README.md) · [Public demo deployment](docs/public-demo-deployment.md) · [Hosted pilot](docs/hosted-pilot.md)
 
 Original code is [MIT](LICENSE). Third-party components and fonts retain their own licences. [Dependencies and notices](docs/dependencies.md).

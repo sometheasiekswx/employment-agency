@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import {
   Field,
   Form,
@@ -10,6 +9,7 @@ import {
   text,
   values,
 } from "@/components/controls";
+import { GuardedLink } from "@/components/unsaved";
 import { useWorkspace } from "@/components/workspace-provider";
 import type { Job } from "@/lib/models";
 import { payPeriods } from "./profile-form";
@@ -68,20 +68,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
         onSaved?.();
       }}
     >
-      {saved?.id && (
-        <p role="status">
-          {(saved.title || job?.title || "Role")} saved.{" "}
-          <Link
-            href={`/discover/?${new URLSearchParams({
-              view: saved.saved ? "to-apply" : "jobs",
-              opportunity: saved.id,
-              ...(profileId ? { assessment_profile: profileId } : {}),
-            })}`}
-          >
-            View saved role
-          </Link>
-        </p>
-      )}
+      {!job && <p>Enter a title and paste the advert. Add the employer, location and source URL if known. Copy requirements into separate lines below so you can check them against your experience.</p>}
       <Field
         label="Job title"
         name="title"
@@ -110,6 +97,7 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
       <TextArea
         label="Paste the job advert"
         name="description"
+        required
         defaultValue={job?.description}
       />
       <TextArea
@@ -296,6 +284,20 @@ export function JobForm({ job, onSaved }: { job?: Job; onSaved?: () => void }) {
           defaultValue={job?.expectation?.confidence || ""}
         />
       </details>
+      {saved?.id && (
+        <p role="status">
+          {(saved.title || job?.title || "Role")} saved.{" "}
+          <GuardedLink
+            href={`/discover/?${new URLSearchParams({
+              view: saved.saved ? "to-apply" : "jobs",
+              opportunity: saved.id,
+              ...(profileId ? { assessment_profile: profileId } : {}),
+            })}`}
+          >
+            View saved role
+          </GuardedLink>
+        </p>
+      )}
       <button>Save job</button>
     </Form>
   );

@@ -2,6 +2,29 @@
 
 Build from the **software checkout**, which contains `pyproject.toml`, `frontend/` and `employment_agency/`. Keep the **career workspace** in a separate folder. New local workspaces keep live records in `workspace.sqlite3` and publish `state.json` and `state/` for private Git. Select the data folder using `--workspace` or **Settings → Workspace files → Open Folder**. Start with the [personal-workspace quick start](../README.md#run-locally), then follow [your first application](getting-started.md). Replace the example paths with your own.
 
+## Which command do I run next?
+
+| Situation | Action |
+| --- | --- |
+| First install, no development tools | [Python-only release](../README.md#install-the-published-release). Start in a terminal outside any source checkout. |
+| Fresh software checkout | Run `python3 start.py --check`, then the [launcher](#install-from-source). Use `py -3` on Windows. |
+| Returning to a release | Repeat the [launcher command](../README.md#install-the-published-release). For a manual install, repeat only the `cd` and `serve` lines. |
+| Returning to a source checkout | Repeat `start.py --workspace` with the path you intend to open. If you switched folders in Settings, use the new path. |
+| Trying the app with fictional data | Run [one temporary draft](agents.md#make-a-fictional-draft) or [open a populated local demo](demo.md#start-and-reopen). |
+| Missing data, an upgrade or an old snapshot | Stop and check the active folder. Follow [upgrade and recovery](#existing-environments-and-upgrades) before opening a different version. |
+
+For the [manual v0.10.0 installation](#manual-release-installation), use these commands from a new terminal. If you used `run_release.py`, keep using that file instead.
+
+```sh
+cd "$HOME/EmploymentAgency/v0.10.0"
+.venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
+```
+
+```powershell
+cd "$HOME\EmploymentAgency\v0.10.0"
+.\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" serve
+```
+
 ## Find the software folder
 
 `cd employment-agency` means “enter a child folder of the directory I am currently in.” It does not search your computer. If that fails, stop and locate the checkout in Finder. On macOS you can type `cd `, drag the software folder from Finder into Terminal, and press Return. Confirm the location:
@@ -21,7 +44,49 @@ Clone only when you do not already have a checkout. A failed clone (network, acc
 
 ## Install from source
 
-Use Python 3.11+ and Node.js 24+ with npm. Run each step successfully before proceeding:
+Use Python 3.11+ and Node.js 24+ with npm. From a fresh checkout on macOS or Linux, run
+
+```sh
+python3 start.py --workspace "$HOME/Documents/my-career-workspace"
+```
+
+In Windows PowerShell, run
+
+```powershell
+py -3 start.py --workspace "$HOME\Documents\my-career-workspace"
+```
+
+The launcher installs in the checkout on first use. It accepts a new or empty directory or an existing live SQLite workspace outside this checkout. It refuses unrelated files, legacy data and incomplete snapshots. Your private folder remains separate from `.venv`, the browser build and dependencies. Check the path before opening it. **Open Folder** can switch to another workspace for this session and remember it for the plain CLI. An explicit launch path always takes precedence.
+
+- `--check` checks tool versions and Python support for virtual environments. It does not test network access or open a workspace.
+- `--setup` installs or rebuilds without opening a workspace. Stop the app first. Use it after changing UI sources or dependencies, on a partial install, or to adopt an existing source environment. For upgrades, preserve the working installation and [test in another checkout](#existing-environments-and-upgrades).
+- `--smoke` uses an isolated fictional sample after setup. [Expected result](agents.md#make-a-fictional-draft)
+- `--workspace PATH --port 0` picks a free port. Use the printed address, including its port. For a Codex gate use a fixed port that matches the hooks.
+
+### Resume or repair source setup
+
+If you closed the terminal, lost your connection or a package download failed, fix the reported problem and **repeat your original command**. This works for `--workspace`, `--smoke` and `--setup`. The launcher records the next step in the checkout’s ignored `.venv`. It waits for installation to finish before initializing a career folder.
+
+| Interrupted during | On retry |
+| --- | --- |
+| Python environment creation | Finish creating the local environment. |
+| Installing frontend dependencies | Restart the locked npm install. |
+| Building the interface | Reuse the completed npm install and rebuild the interface. |
+| Installing Python packages | Reuse the completed npm install and interface build and retry pip. |
+
+Changes to build inputs or missing outputs can require earlier steps to run again. After a completed install, use `python3 start.py --setup` to refresh a changed checkout.
+
+If the interpreter is damaged or a retry keeps failing because the environment is incomplete, stop the app, leave any activated environment and use a working system Python. On Windows replace `python3` with `py -3`.
+
+```sh
+python3 start.py --repair
+```
+
+Repair moves the original `.venv` into a new ignored `.venv-recovery-*/.venv` folder and prints its location. It then builds a new environment in the same checkout. It never deletes the old environment or opens career data. Keep the backup until you have verified the replacement. If repair itself is interrupted, use the original launch command to resume. Leave linked environments alone and use an ordinary checkout directory.
+
+### Manual source build
+
+These are the underlying steps for a fresh install without the launcher. Run each successfully before continuing.
 
 ```sh
 python3 --version
@@ -35,11 +100,11 @@ npm --prefix frontend run build
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
 ```
 
-Use `init` for a new workspace. On Windows, follow the [PowerShell commands](../README.md#set-up-once). Dependencies and the frontend are installed locally. Routine use needs no provider key. The build creates `employment_agency/web/` for the checkout and for inclusion in a built wheel.
+Use `init` only for a new workspace. On Windows, follow the [PowerShell commands](../README.md#set-up-once) or use `py -3` and `.\.venv\Scripts\python.exe` in the steps above. Dependencies and the frontend are installed locally. Routine use needs no provider key. The build creates `employment_agency/web/` for the checkout and for inclusion in a built wheel.
 
 The server prints `Employment Agency: http://127.0.0.1:8766`. Open that exact address; `localhost` is rejected by the strict local host check. Keep Terminal open. Ctrl+C stops the server. The terminal continuing to run after printing the address is expected.
 
-Without `--workspace`, the app opens the remembered workspace. With no remembered path, a checkout associated with the package, environment or working directory supplies the default `workspace/` folder. Otherwise the app uses `~/EmploymentAgency/workspace`. To select existing data explicitly, put the global option **before** `serve`:
+The plain CLI remembers the folder after a successful `serve` or workspace switch. `init` alone leaves the selection unchanged. Use explicit paths for agents. In current source, `action`, `state` and `export` will not create a missing default workspace. Without `--workspace`, `serve` opens the remembered workspace. With no remembered path, a checkout associated with the package, environment or working directory supplies the default `workspace/` folder. Otherwise the app uses `~/EmploymentAgency/workspace`. To select existing data explicitly, put the global option **before** `serve`:
 
 ```sh
 .venv/bin/python -m employment_agency --workspace "/absolute/path/to/private-workspace" serve
@@ -53,16 +118,41 @@ Startup exits with an error if the explicit or remembered folder has no workspac
 
 ## Install a release wheel
 
-A built `.whl` includes the browser assets, so Python 3.11+ is enough for ordinary local use. Download the wheel from the desired [release](https://github.com/sometheasiekswx/employment-agency/releases), create an installation folder outside your career workspace, and run these commands there. Replace the example wheel path with the actual downloaded filename:
+The [release launcher](../README.md#install-the-published-release) is a single Python file. Use Python 3.11+ with venv and pip. The `-I` flag isolates imports from the current directory and user Python packages. You can replace the Downloads path with the actual location of the file. First installation needs network access.
+
+- **Software** lives in `~/EmploymentAgency/launcher-0.10.0/.venv`. The installed CLI is `.venv/bin/python -I -m employment_agency` from the launcher directory or `.\.venv\Scripts\python.exe -I -m employment_agency` on Windows.
+- **Career data** defaults to `~/Documents/my-career-workspace`. To choose a different new folder on first run, append `--workspace "/absolute/path/to/new-folder"`. A nonempty folder is refused. Use the [upgrade procedure](#existing-environments-and-upgrades) for existing data.
+- **Returning** with the same file reopens the original folder even if you switched folders in the UI. If that database is missing, startup stops. Check your files and backups before going further.
+- **Recovering** from a failed package download takes the same command. If port 8766 is in use, append `--port 0` and open the printed address. If the download was renamed, use its actual filename. The launcher doesn't silently upgrade you to a newer release.
+
+### Manual release installation
+
+For direct installation of [v0.10.0](https://github.com/sometheasiekswx/employment-agency/releases/tag/v0.10.0) without the launcher, open a terminal outside any checkout. Use a new career folder. Stop on any error. Pip checks the pinned release digest.
+
+**macOS or Linux**
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install /absolute/path/to/downloaded-release.whl
+python3 -m venv "$HOME/EmploymentAgency/v0.10.0/.venv"
+cd "$HOME/EmploymentAgency/v0.10.0"
+.venv/bin/python -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" init
 .venv/bin/python -m employment_agency --workspace "$HOME/Documents/my-career-workspace" serve
 ```
 
-For Windows, use `py -3` to create the environment and `.\.venv\Scripts\python.exe` for its Python. Keep the software checkout as well if you want its Codex gate setup scripts or development commands. When installing a newer build for an existing workspace, skip `init` and follow the backup/restore checks below first.
+<details>
+<summary><strong>Windows PowerShell</strong></summary>
+
+```powershell
+py -3 -m venv "$HOME\EmploymentAgency\v0.10.0\.venv"
+cd "$HOME\EmploymentAgency\v0.10.0"
+.\.venv\Scripts\python.exe -m pip install "https://github.com/sometheasiekswx/employment-agency/releases/download/v0.10.0/employment_agency_local-0.10.0-py3-none-any.whl#sha256=eba26158d18105a3295dbe1a18b0123d81e0699e1a17fb5278786ced26639ff9"
+.\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" init
+.\.venv\Scripts\python.exe -m employment_agency --workspace "$HOME\Documents\my-career-workspace" serve
+```
+
+</details>
+
+For a different release, download the wheel from [GitHub Releases](https://github.com/sometheasiekswx/employment-agency/releases), compare it with that release’s checksum and substitute the local file path in the pip command. Use an installation directory for that version. The wheel includes the browser assets. Codex gate setup scripts require a checkout.
 
 ## Existing environments and upgrades
 
@@ -75,7 +165,7 @@ python3 -m venv .venv-next
 
 Build the frontend before installing from source. Both `.venv` and `.venv-next` are ignored by this repository. `python -m employment_agency` from the checkout imports that checkout's code. To test an installed build, invoke its installed interpreter from outside source checkouts.
 
-Before opening real data with a new release, stop the old app and export using its exact build and interpreter. Restore the archive to a **new** directory and test the candidate on that copy. If both builds are installed packages, run the following from a recovery folder outside either source checkout. If the old app ran from source, export from the original source revision with its original interpreter.
+Before opening real data with a new release, stop the old app and export using its exact build and interpreter. Use a fresh ZIP filename for every backup. If you see `Export destination exists`, the existing file is intact. Choose another name and run the export again. Restore the archive to a **new** directory and test the candidate on that copy. If both builds are installed packages, run the following from a recovery folder outside either source checkout. If the old app ran from source, export from the original source revision with its original interpreter.
 
 ```sh
 "/absolute/path/to/old-install/.venv/bin/python" -m employment_agency --workspace "/absolute/path/to/private-workspace" export "/absolute/path/to/backup.zip"
@@ -158,6 +248,12 @@ Choose a new archive filename and a new restore folder each time. On Windows, us
 | `cd: no such file or directory` | Wrong starting directory or clone did not succeed. Find the existing software folder and use its full path. |
 | `python ... can't open file .../venv` | Use `python3 -m venv .venv`; `venv` is a Python module. |
 | `.venv/bin/python: no such file` or bad interpreter | Create a separate environment using an installed Python. Preserve the previous one. |
+| `py` missing or Python below 3.11 | Install [Python](https://www.python.org/downloads/), reopen your terminal and check `python3 --version` or `py -3 --version`. Windows can use `python` if that reports 3.11+. |
+| Missing `ensurepip` or `venv` on Debian/Ubuntu | Install `python3-venv` for the same Python version, then retry with a fresh environment. |
+| No `start.py` file | The launcher is in current source. Use the [release command](#which-command-do-i-run-next) if you installed a wheel. |
+| Source changed or setup is incomplete | [Retry an interrupted setup or repair a broken environment](#resume-or-repair-source-setup). For changed source, run `python3 start.py --setup` (Windows `py -3 start.py --setup`). Retry after the build succeeds. This also refreshes a manually installed checkout. |
+| Workspace changed during setup | Both launchers check the destination again after installation. Verify the path and any files that appeared during setup. If you expected an existing database and it disappeared, check your backups before trying again. |
+| No workspace selected | Supply `--workspace PATH` before the CLI command. Confirm the actual location in Settings before doing any work. |
 | Node engine/build error | Check `node --version`; source builds require Node 24+. Run the dependency installation before building. |
 | Missing frontend assets | Run `npm --prefix frontend ci --ignore-scripts`, then `npm --prefix frontend run build` in the software checkout. Reinstall if you need a new wheel. |
 | React hydration warning after formatting generated files | Rebuild with `npm --prefix frontend run build`. Do not format/edit `employment_agency/web/` or `frontend/out/`; their HTML and scripts must match the Next export. |

@@ -6,6 +6,8 @@ The [root README](../README.md) describes current `main`. A tagged wheel, a runn
 
 | Task | Guide |
 | --- | --- |
+| See a clean install and a fictional draft, or reproduce the checks | [First-run evidence](first-run.md) |
+| Point a local AI agent at the app | [Read-only connection test](agents.md#check-a-running-app) |
 | Set up a personal workspace and prepare an application | [Getting started](getting-started.md) |
 | Install, back up, restore or upgrade | [Running locally](running-locally.md) |
 | Choose or switch the workspace folder | [Workspace selection](workspace-folder-selection.md) |

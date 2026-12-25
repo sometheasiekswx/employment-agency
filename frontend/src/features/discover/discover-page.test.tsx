@@ -363,6 +363,33 @@ it("keeps the result visible but requires a current assessment to prepare its ap
   expect(prepare).toBeEnabled();
 });
 
+it("points to career evidence when the board finds no matching facts", async () => {
+  const [row] = ranked();
+  fixture.client.action.mockResolvedValueOnce([{
+    ...row,
+    match: { ...row.match, eligible_for_preparation: false, has_matching_facts: false, evidence: [] },
+  }]);
+  fixture.query = "opportunity=job-a&assessment_profile=profile-a";
+  render(<DiscoverPage />);
+  const inspector = within(await screen.findByRole("dialog"));
+  const career = await inspector.findByRole("link", { name: "Career profile" });
+  expect(career.getAttribute("href")).toMatch(/^\/career\/?#import-resume$/);
+  expect(inspector.queryByRole("link", { name: /Edit Engineering search/ })).not.toBeInTheDocument();
+  expect(inspector.getByRole("button", { name: "Prepare application" })).toBeDisabled();
+});
+
+it("guides someone who saved a job before creating a search profile", () => {
+  fixture.profileId = "";
+  fixture.state.profiles = [];
+  fixture.query = "opportunity=job-a";
+  render(<DiscoverPage />);
+  const inspector = within(screen.getByRole("dialog"));
+  const create = inspector.getByRole("link", { name: "Create a search profile" });
+  expect(create.getAttribute("href")).toMatch(/^\/search\/?#search-profiles$/);
+  expect(inspector.getByRole("button", { name: "Prepare application" })).toBeDisabled();
+  expect(fixture.client.action).not.toHaveBeenCalled();
+});
+
 it("finds an unlisted submission receipt without attributing older draft documents", async () => {
   fixture.query = "q=Systems+Analyst";
   fixture.profileId = "";

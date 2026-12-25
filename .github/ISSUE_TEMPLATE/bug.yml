@@ -1,0 +1,44 @@
+name: Report a problem
+description: Reproduce an installation, agent or application problem with fictional data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is public. Use fictional examples. Remove home paths, personal details, tokens and employer records.
+        Never attach a workspace, resume, state dump or raw browser trace.
+        For security concerns, follow [SECURITY.md](https://github.com/sometheasiekswx/employment-agency/blob/main/SECURITY.md).
+  - type: dropdown
+    id: edition
+    attributes:
+      label: Where did you see the problem?
+      options:
+        - Local release wheel
+        - Local source checkout
+        - Public demo
+        - Agent or CLI
+        - Mobile wrapper
+        - Hosted pilot
+        - Unsure
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Include the release or commit, OS, browser and relevant Python, Node or agent versions if known.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      description: Start with an empty or fictional workspace. For installation issues include the first failing command.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect and what happened?
+      description: Include the first relevant error after removing private details.
+    validations:
+      required: true

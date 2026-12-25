@@ -11,7 +11,7 @@ const { chromium, webkit } = require(
   assert.notEqual(new URL(base).port, "8766");
   const engine = process.env.BROWSER_ENGINE === "webkit" ? webkit : chromium;
   const browser = await engine.launch(
-    engine === chromium ? { channel: "chrome" } : {},
+    engine === chromium ? { channel: process.env.BROWSER_CHANNEL || "chrome" } : {},
   );
   const output = `output/playwright/board-stability/${engine === chromium ? "chromium" : "webkit"}`;
   fs.mkdirSync(output, { recursive: true });

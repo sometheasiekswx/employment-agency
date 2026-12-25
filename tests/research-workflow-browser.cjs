@@ -7,7 +7,7 @@ const path = require("node:path");
 (async () => {
   const base = process.env.TEST_URL;
   assert.equal(new URL(base).hostname, "127.0.0.1");
-  const browser = await chromium.launch({ channel: "chrome" });
+  const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });

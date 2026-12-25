@@ -305,7 +305,7 @@ export function Shell({ children }: { children: ReactNode }) {
           </span>
         </summary>
         <div className="mobile-menu-panel">
-          {!isDiscover && (
+          {state._workspace.setup_complete && !isDiscover && (
             <Link
               href="/search/#add-opportunity"
               onNavigate={guardedNavigation}
@@ -477,7 +477,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <AppearanceControl />
             </div>
           </div>
-          {!isDiscover && (
+          {state._workspace.setup_complete && !isDiscover && (
             <Link
               className="workspace-dock-add button secondary"
               href="/search/#add-opportunity"
@@ -499,7 +499,7 @@ export function Shell({ children }: { children: ReactNode }) {
               </span>
             )}
           </div>
-          {!isDiscover && (
+          {state._workspace.setup_complete && !isDiscover && (
             <form
               className="workspace-search"
               role="search"
@@ -531,7 +531,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </form>
           )}
           <div className="workspace-topbar-actions">
-            {isDiscover && (
+            {state._workspace.setup_complete && isDiscover && (
               <Link
                 className="button primary workspace-primary-action"
                 href="/search/#add-opportunity"

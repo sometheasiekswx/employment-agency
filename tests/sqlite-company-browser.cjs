@@ -7,7 +7,7 @@ const path = require("node:path");
   const base = process.env.TEST_URL;
   assert.equal(new URL(base).hostname, "127.0.0.1");
   const useWebKit = process.env.BROWSER_ENGINE === "webkit";
-  const browser = useWebKit ? await webkit.launch() : await chromium.launch({ channel: "chrome" });
+  const browser = useWebKit ? await webkit.launch() : await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "chrome" });
   try {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();

@@ -65,8 +65,8 @@ function WorkspaceLocation({ setup = false }: { setup?: boolean }) {
       {error && <p className="error" role="alert">{error}</p>}
       {setup ? (
         <p className="muted">
-          Open an existing workspace or start one in an empty folder or a new Git repository.
-          Your files stay on this computer.
+          To change the location, open an existing workspace or choose an empty folder.
+          Keep personal files outside the software folder and any public repository.
         </p>
       ) : (
         <ContextHelp topic="Choosing a workspace folder">
@@ -83,18 +83,16 @@ export function WorkspaceSetup() {
     <section className="settings-page secondary-panel workspace-setup">
       <h2>Your career workspace</h2>
       <p>
-        This folder is ready for your master resume, career evidence and applications.
-        Confirm the location below to begin.
+        Check where the app will save your resume, job preferences and applications on this computer.
       </p>
       <WorkspaceLocation setup />
       <Form
         onSave={async () => {
-          await run("workspace-settings", { setup_complete: true });
+          await run("workspace-settings", { setup_complete: true }, "");
         }}
       >
-        <button>Use this workspace</button>
+        <button className="primary">Use this workspace</button>
       </Form>
-      <p>Next: import your resume in Career profile, then choose roles and locations in Search preferences.</p>
     </section>
   );
 }
