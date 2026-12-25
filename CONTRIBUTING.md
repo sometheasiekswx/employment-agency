@@ -93,6 +93,8 @@ $env:BROWSER_CHANNEL = 'chromium'
 
 Omit `--first-run` for the full local and hosted browser suite. It uses temporary services with fictional data. On Linux machines missing browser libraries use `npx --prefix frontend playwright install --with-deps chromium ffmpeg` with the appropriate system privileges. Leave `BROWSER_CHANNEL` unset to use installed Google Chrome as CI does. The optional Python connected-application checks use their own Chrome installation.
 
+To check the first draft in WebKit, run `npx --prefix frontend playwright install webkit`, then repeat the `--first-run` command with `BROWSER_ENGINE=webkit`.
+
 First-run screenshots go to `output/playwright/first-run/`. Set `EA_RECORD_FIRST_RUN=1` to record the walkthrough. For the full suite, `EA_RECORD_BELL_VIDEO=1` saves the Bell Toggle recording to `output/playwright/review-tag/bell-toggle/bell-toggle.webm`.
 
 ## Codex research gate integration check

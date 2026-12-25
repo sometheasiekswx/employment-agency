@@ -879,9 +879,11 @@ export function DiscoverPage() {
       typeof ResizeObserver === "undefined"
         ? undefined
         : new ResizeObserver(measure);
+    // Stay inside the workspace. Floating notifications resize with the board
+    // and cannot move the inspector, so observing them creates a resize loop.
     for (
       let branch: Element | null = screen;
-      branch && branch !== document.body;
+      branch && branch.parentElement !== document.body;
       branch = branch.parentElement
     ) {
       for (

@@ -1,7 +1,7 @@
 // Follow the local first-run guide against a fresh SQLite fixture, with no external requests.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const { chromium } = require("../frontend/node_modules/playwright");
+const { chromium, webkit } = require("../frontend/node_modules/playwright");
 const { default: AxeBuilder } = require("../frontend/node_modules/@axe-core/playwright");
 const sample = require("../examples/workflow.json");
 const origin = process.env.TEST_URL;
@@ -10,8 +10,9 @@ const recording = process.env.EA_RECORD_FIRST_RUN === "1";
 
 async function run() {
   assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
-  const browser = await chromium.launch({
-    channel: process.env.BROWSER_CHANNEL || "chrome",
+  const engine = process.env.BROWSER_ENGINE === "webkit" ? webkit : chromium;
+  const browser = await engine.launch({
+    channel: engine === chromium ? process.env.BROWSER_CHANNEL || "chrome" : undefined,
     slowMo: recording ? 350 : 0,
   });
   try {
