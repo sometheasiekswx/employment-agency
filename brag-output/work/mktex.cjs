@@ -1,0 +1,38 @@
+const {chromium}=require('playwright');const fs=require('fs');
+let seed=7;const R=()=>(seed=(seed*16807)%2147483647)/2147483647,pick=a=>a[Math.floor(R()*a.length)];
+const jobs=[['ACCOUNTS CLERK','Ledger experience helpful. Own pencil.'],['TYPIST','60 wpm. Electric machine supplied. Mornings.'],['BAKER','4 a.m. start. Good with early hours and people.'],['FILING ASSISTANT','Must know the alphabet, in order.'],['DRIVER','Clean licence. Map provided.'],['SWITCHBOARD','Pleasant manner. Two lines, sometimes three.'],['PRINTER','Offset press, night shift. Ink does not wash out.'],['WAITER / WAITRESS','Busy lunch trade. Apply in person before noon.'],['PIANO TUNER','Part time. Quiet surroundings.'],['LAB ASSISTANT','Steady hands. Reference from last lab.'],['CARPENTER','Finish work. Tools required.'],['FAX OPERATOR','Patience essential. Paper supplied.'],['LIBRARY PAGE','Shelving, evenings. Soft shoes.'],['NIGHT CLERK','Hotel desk. Reading permitted.'],['SALES, SHOES','Measure, fetch, repeat.'],['BOOKKEEPER','Three days. Small office with cat.'],['COPY EDITOR','Spelling a must. Commas, a plus.'],['GARDENER','Spring to frost. Large hedge.'],['VIDEO STORE CLERK','Be kind. Rewind.'],['RECEPTIONIST','Dental office. Calm voice.'],['MACHINIST','Lathe and mill. Days.'],['COURIER','Own bicycle. Strong legs.'],['SEAMSTRESS','Alterations. Piece rate.'],['DATA ENTRY','Numbers all day. Coffee free.'],['TAILOR','Established shop. Bring a sample.'],['COOK','Short order. Long days.'],['PROJECTIONIST','Single screen. Evenings and matinees.'],['SIGN PAINTER','Steady lettering. Ladder supplied.']];
+let ji=0;const ad=()=>{const [t,d]=jobs[ji++%jobs.length];const x=R();
+ const foot=pick(['Box '+(100+Math.floor(R()*800))+', this paper.','Write Box '+(100+Math.floor(R()*800))+'.','Apply by post.','Apply in person.','Send letter to Box '+(100+Math.floor(R()*800))+'.']);
+ return x<.2?`<div class="ad box"><b class=g>${t}</b><p>${d} ${foot}</p></div>`:`<div class="ad"><b>${t}</b> <span>${d} ${foot}</span></div>`};
+const col=n=>Array.from({length:n},ad).join('');
+const css=`<link rel=stylesheet href=fonts.css><style>*{box-sizing:border-box;margin:0}body{background:#fff;color:#000;font-family:OldStd}
+.ad{font-size:15.5px;line-height:1.16;padding:7px 0;border-bottom:1px solid #000;text-align:justify}.ad b{font-weight:700;letter-spacing:.01em}.ad.box{border:2px solid #000;margin:8px 0;padding:8px;text-align:center}.ad .g{font-family:Gothic;font-size:30px;line-height:1;font-weight:400;display:block;margin-bottom:3px}
+.rule{border-top:5px solid #000;border-bottom:1.5px solid #000;height:10px}</style>`;
+const p95=`${css}<style>.pg{width:1920px;height:1440px;padding:44px 60px;position:relative;overflow:hidden}
+.fol{display:flex;justify-content:space-between;font-size:24px;align-items:baseline;padding-bottom:10px}.fol b{font-family:Chomsky;font-weight:400;font-size:40px}
+h1{font:700 176px/.92 Caslon;letter-spacing:-.028em;padding:26px 0 46px}
+.bar{background:#000;color:#fff;font:58px/1 Gothic;letter-spacing:.1em;padding:9px 20px 6px;display:flex;justify-content:space-between;align-items:center}.bar i{font:400 23px OldStd;letter-spacing:0}
+.cols{display:grid;grid-template-columns:repeat(6,1fr);gap:0 21px;margin-top:10px}.cols>div{border-left:1px solid #000;padding-left:10px;margin-left:-11px;overflow:hidden;height:900px}
+#t{position:absolute;width:304px;height:114px;border:2.5px solid #000;padding:7px 10px;text-align:center;background:#fff}#t b{font:400 37px/1 Gothic;display:block;letter-spacing:.01em}#t p{font-size:15.5px;line-height:1.16;margin-top:3px}</style>
+<div class=pg><div class=fol><span>Sunday, June 4, 1995</span><b>The Daily Classified</b><span>Section F &nbsp; 35 cents</span></div><div class=rule></div>
+<h1>In 1995, you found work<br>with a red pen.</h1><div class=bar><span>HELP WANTED</span><i>Adverts accepted until Thursday noon</i></div>
+<div class=cols>${[0,1,2,3,4,5].map(()=>`<div>${col(15)}</div>`).join('')}</div><div id=t><b>SOFTWARE ENGINEER</b><p>Python APIs and integration tests. Toronto. Fictional Systems. Write to Box 214, this paper.</p></div></div>`;
+const heads={1996:'Applicants told to fax it again',1999:'Job site still loading',2004:'Please attach CV as .doc',2009:'Create account to continue',2014:'Upload CV, then type it all again',2019:'We will keep your CV on file',2024:'Forty tabs open, none saved',2031:'Hologram interview runs late',2044:'Moon office now hybrid',2058:'Robot asked for two references',2077:'Cover letter still required',2089:'Time traveller explains gap in CV'};
+const pg=(y,h)=>`${css}<style>.p{width:1000px;height:1400px;padding:34px 38px;overflow:hidden}.m{font:96px/1 Chomsky;text-align:center;padding:4px 0 12px}.f{display:flex;justify-content:space-between;font-size:21px;border-top:3px solid #000;border-bottom:1.5px solid #000;padding:6px 2px}
+h1{font:700 ${h.length>27?128:150}px/.9 Caslon;letter-spacing:-.03em;padding:24px 0 22px;text-align:center}.y{font:700 400px/.8 Caslon;letter-spacing:-.05em;text-align:center;padding:36px 0 34px;border-top:1.5px solid #000;border-bottom:1.5px solid #000}.c{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:12px}</style>
+<div class=p><div class=m>The Daily Classified</div><div class=f><span>Help Wanted</span><span>${y}</span><span>Late edition</span></div><h1>${h}</h1><div class=y>${y}</div><div class=c>${[0,1,2,3].map(()=>`<div>${col(8)}</div>`).join('')}</div></div>`;
+(async()=>{const b=await chromium.launch();
+let p=await b.newPage({viewport:{width:1920,height:1440},deviceScaleFactor:3});
+fs.writeFileSync('_p95.html',p95);await p.goto('file://'+process.cwd()+'/_p95.html');await p.evaluate(()=>document.fonts.ready);
+const r=await p.evaluate(()=>{const c=document.querySelectorAll('.cols>div')[3];const t=document.getElementById('t');const ads=[...c.children];let k=ads.find(a=>a.offsetTop>650)||ads[4];const cr=c.getBoundingClientRect(),kr=ads.reduce((m,a)=>{const q=a.getBoundingClientRect().top;return q>650&&q<m?q:m},1e9);
+ // insert spacer so the target sits cleanly in the column
+ const first=ads.find(a=>a.getBoundingClientRect().top>=kr-1);const s=document.createElement('div');s.style.height='130px';c.insertBefore(s,first);const sr=s.getBoundingClientRect();t.style.left=(cr.left+11)+'px';t.style.top=(sr.top+8)+'px';t.style.width=(cr.width-11)+'px';const q=t.getBoundingClientRect();return [q.x,q.y,q.width,q.height]});
+console.log(JSON.stringify(r));fs.writeFileSync('tex/ad.json',JSON.stringify(r));
+await p.screenshot({path:'tex/_ink95.png'});await p.close();
+p=await b.newPage({viewport:{width:1000,height:1400},deviceScaleFactor:1.25});
+for(const [y,h] of Object.entries(heads)){fs.writeFileSync('_pg.html',pg(y,h));await p.goto('file://'+process.cwd()+'/_pg.html');await p.evaluate(()=>document.fonts.ready);await p.screenshot({path:`tex/_ink${y}.png`});}
+await b.close()})()
+;(async()=>{const b=await chromium.launch();const p=await b.newPage({viewport:{width:1920,height:1080},deviceScaleFactor:2});
+const svg=fs.readFileSync('ui/agency-header-on-light.svg','utf8').replace('#C994F3','#26272A').replace(/width="1236" height="330"/,'style="position:absolute;left:210px;top:190px;width:1500px;height:400px"');
+fs.writeFileSync('_o.html',`<link rel=stylesheet href=fonts.css><body style="margin:0;background:#fff">${svg}<div style="position:absolute;left:0;width:640px;top:672px;text-align:center;font:700 62px/1 Caslon;letter-spacing:-.015em">Compare jobs.</div><div style="position:absolute;left:0;width:640px;top:84px;text-align:center;font:400 30px OldStd">1995</div>`);
+await p.goto('file://'+process.cwd()+'/_o.html');await p.evaluate(()=>document.fonts.ready);await p.screenshot({path:'tex/_inkO.png'});await b.close()})()

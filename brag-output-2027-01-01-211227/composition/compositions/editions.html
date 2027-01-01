@@ -1,0 +1,62 @@
+<!doctype html>
+<html data-composition-variables='[{"id": "h1995", "type": "string", "label": "Headline 1995", "default": "40 CVs MAILED. NO COPIES KEPT."}, {"id": "h1999", "type": "string", "label": "Headline 1999", "default": "JOB SITE STILL LOADING"}, {"id": "h2014", "type": "string", "label": "Headline 2014", "default": "UPLOAD CV. TYPE IT AGAIN."}, {"id": "h2023", "type": "string", "label": "Headline 2023", "default": "WHICH VERSION DID I SEND?"}, {"id": "h2027", "type": "string", "label": "Headline 2027", "default": "CV DRAFTED FROM CONFIRMED EXPERIENCE"}]'>
+<body>
+<template>
+<style>
+@font-face{font-family:"LG";src:url(assets/fonts/league-gothic-latin-400-normal.woff2)}
+@font-face{font-family:"OldStd";font-weight:400;src:url(assets/fonts/old-standard-tt-latin-400-normal.woff2)}
+@font-face{font-family:"OldStd";font-weight:700;src:url(assets/fonts/old-standard-tt-latin-700-normal.woff2)}
+@font-face{font-family:"InterA";font-weight:400;src:url(assets/fonts/inter-400.ttf)}
+@font-face{font-family:"InterA";font-weight:500;src:url(assets/fonts/inter-500.ttf)}
+@font-face{font-family:"InterA";font-weight:600;src:url(assets/fonts/inter-600.ttf)}
+#root{position:absolute;inset:0;overflow:hidden}
+.spin{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:50% 50%}
+.page{position:absolute;left:0;top:0;width:1500px;height:1000px;transform-origin:0 0;box-shadow:0 1px 3px rgba(0,0,0,.5),0 24px 70px rgba(0,0,0,.55)}
+.page>img.sheet{position:absolute;left:0;top:0;width:1500px;height:1000px;display:block}
+.hl{position:absolute;left:36px;top:184px;width:1428px;height:204px;display:flex;align-items:center;justify-content:center;white-space:nowrap;font-family:"LG";line-height:1;text-transform:none}
+.slot{position:absolute;left:40px;top:396px;width:880px;height:495px;overflow:hidden;background:#1e1f21}
+.cap{position:absolute;left:40px;top:895px;width:880px;height:36px;font:400 26px/36px "OldStd";white-space:nowrap}
+#ed-desk{position:absolute;inset:0;background:radial-gradient(ellipse 75% 80% at 50% 42%,#4a4038 0%,#26201c 62%,#15110f 100%)}
+#ed-slot img{position:absolute;left:0;top:0;width:880px;height:495px;display:block}
+</style>
+<div id="root" data-composition-id="editions" data-width="1920" data-height="1080">
+<div id="ed-desk"></div>
+<div class="spin" id="ed-s1995"><div class="page" id="ed-p1995"><img class="sheet" src="assets/img/page1995.jpg" alt=""><div class="hl" id="ed-h1995" style="color:#1e1a16;font-size:157px" data-var-text="h1995">40 CVs MAILED. NO COPIES KEPT.</div></div></div>
+<div class="spin" id="ed-s1999"><div class="page" id="ed-p1999"><img class="sheet" src="assets/img/page1999.jpg" alt=""><div class="hl" id="ed-h1999" style="color:#1e1a17;font-size:204px" data-var-text="h1999">JOB SITE STILL LOADING</div></div></div>
+<div class="spin" id="ed-s2014"><div class="page" id="ed-p2014"><img class="sheet" src="assets/img/page2014.jpg" alt=""><div class="hl" id="ed-h2014" style="color:#1d1b1a;font-size:188px" data-var-text="h2014">UPLOAD CV. TYPE IT AGAIN.</div></div></div>
+<div class="spin" id="ed-s2023"><div class="page" id="ed-p2023"><img class="sheet" src="assets/img/page2023.jpg" alt=""><div class="hl" id="ed-h2023" style="color:#1d1c1f;font-size:182px" data-var-text="h2023">WHICH VERSION DID I SEND?</div></div></div>
+<div class="spin" id="ed-s2027"><div class="page" id="ed-p2027"><img class="sheet" src="assets/img/page2027.jpg" alt=""><div class="hl" id="ed-h2027" style="color:#201d27;font-size:119px" data-var-text="h2027">CV DRAFTED FROM CONFIRMED EXPERIENCE</div><div class="slot" id="ed-slot" data-layout-ignore><img id="ed-live" src="assets/img/uiB.png" alt=""><img id="ed-dots" src="assets/img/uiB-halftone.png" alt=""></div><div class="cap" style="color:#201d27">Above: the app at work.</div></div></div>
+
+</div>
+<script>
+(function(){
+const tl = gsap.timeline({ paused: true });
+const SC=1.12, X=(1920-1500*SC)/2, Y=16;
+tl.set(".page",{x:X,y:Y,scale:SC},0);
+// the 1995 page is readable on frame 0 and settles onto the desk
+tl.fromTo("#ed-s1995",{scale:1.05,rotation:-1.6},{scale:1,rotation:-.7,duration:2.4,ease:"power3.out"},0);
+// beat-grid: every second beat (2.63, 3.68, 4.73), then the big one at 5.79
+const spin=(id,at,rot,dx,dy,turns,d)=>{
+  tl.set(id,{opacity:0},0);
+  tl.set(id,{opacity:1},at-d);
+  tl.fromTo(id,{scale:.03,rotation:rot-360*turns,x:dx*.2,y:dy*.2},{scale:1,rotation:rot,x:dx,y:dy,duration:d+.08,ease:"power2.out"},at-d);
+};
+spin("#ed-s1999",2.63,1.9,26,8,2,.46);
+spin("#ed-s2014",3.68,-2.1,-22,4,2,.46);
+spin("#ed-s2023",4.73,1.4,14,10,2,.46);
+spin("#ed-s2027",5.79,0,0,0,3,.62); // beat-locked: 5.79s
+// a covered headline is switched off once the next sheet hides it
+[['1995',2.72],['1999',3.77],['2014',4.82],['2023',5.88]].forEach(([y,t])=>tl.set('#ed-h'+y,{opacity:0},t));
+// every landing shoves the pile
+[[2.63,["#ed-s1995"]],[3.68,["#ed-s1999","#ed-s1995"]],[4.73,["#ed-s2014","#ed-s1999","#ed-s1995"]]].forEach(([t,a],k)=>a.forEach((s,i)=>tl.to(s,{y:"+="+(7-i*2),rotation:"+="+((k%2?1:-1)*(.9-i*.25)),duration:.3,ease:"power3.out"},t)));
+// the photograph comes alive, then we walk into it
+tl.fromTo("#ed-dots",{opacity:1},{opacity:0,duration:.42,ease:"power1.inOut"},7.37); // beat-locked: 7.37s (track 8.44)
+const P=1920/880;
+const G=SC*1.022;tl.to("#ed-p2027",{scale:G,x:(1920-1500*G)/2,y:16-12,duration:1.93,ease:"none"},5.87);
+tl.to("#ed-p2027",{scale:P,x:-40*P,y:-396*P,duration:.78,ease:"power3.inOut"},7.8);
+window.__timelines["editions"] = tl;
+})();
+</script>
+</template>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html data-composition-variables='[{"id": "caption1", "type": "string", "label": "Caption 1", "default": "Each requirement, checked against experience you confirm."}, {"id": "caption2", "type": "string", "label": "Caption 2", "default": "Drafting sends nothing."}]'>
+<body>
+<template>
+<style>
+@font-face{font-family:"LG";src:url(assets/fonts/league-gothic-latin-400-normal.woff2)}
+@font-face{font-family:"OldStd";font-weight:400;src:url(assets/fonts/old-standard-tt-latin-400-normal.woff2)}
+@font-face{font-family:"OldStd";font-weight:700;src:url(assets/fonts/old-standard-tt-latin-700-normal.woff2)}
+@font-face{font-family:"InterA";font-weight:400;src:url(assets/fonts/inter-400.ttf)}
+@font-face{font-family:"InterA";font-weight:500;src:url(assets/fonts/inter-500.ttf)}
+@font-face{font-family:"InterA";font-weight:600;src:url(assets/fonts/inter-600.ttf)}
+#root{position:absolute;inset:0;overflow:hidden}
+.shot{position:absolute;left:0;top:0;width:1600px;height:900px;display:block}
+.doc{position:absolute;left:0;top:0;width:860px;height:1015px;transform-origin:0 0;box-shadow:0 2px 8px rgba(0,0,0,.35),0 34px 90px rgba(0,0,0,.6)}
+#in-bg{position:absolute;inset:0;background:#1e1f21}
+#in-cam{position:absolute;left:0;top:0;width:1600px;height:900px;transform-origin:0 0}
+.lab{position:absolute;left:96px;background:#f4f1ea;color:#1e1a16;font-family:"OldStd";font-weight:700;padding:20px 30px 22px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+#in-c1{top:780px;width:800px;font-size:46px;line-height:1.14}
+#in-c2{top:850px;font-size:56px;line-height:1.1;white-space:nowrap}
+#in-cur{position:absolute;left:0;top:0;width:46px;height:46px}
+#in-press{position:absolute;left:1159px;top:833px;width:242px;height:42px;border-radius:8px;background:#fff}
+</style>
+<div id="root" data-composition-id="inside" data-width="1920" data-height="1080">
+<div id="in-bg"></div>
+<div id="in-cam" data-layout-allow-overflow><img class="shot" id="in-b" src="assets/img/uiB.png" alt=""><img class="shot" id="in-1" src="assets/img/uiC1.png" alt=""><img class="shot" id="in-2" src="assets/img/uiC2.png" alt=""><div id="in-press"></div></div>
+<div id="in-cam2w" style="position:absolute;inset:0"><img class="shot" id="in-d" src="assets/img/uiD.png" alt="" style="transform-origin:0 0"></div>
+<img class="doc" id="in-letter" data-layout-allow-overflow src="assets/img/cl.png" alt="">
+<div class="lab" id="in-c1" data-layout-allow-overflow data-var-text="caption1">Each requirement, checked against experience you confirm.</div>
+<div class="lab" id="in-c2" data-layout-allow-overflow data-var-text="caption2">Drafting sends nothing.</div>
+<svg id="in-cur" viewBox="0 0 24 24" data-layout-ignore><path d="M4 2l15 11.5-6.7.9 3.9 7-2.9 1.5-3.8-7L4 20.5z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>
+</div>
+<script>
+(function(){
+const tl = gsap.timeline({ paused: true });
+const T0=8.6, at=t=>t-T0;           // storyboard times are film time
+const S=2.05, TX=-655*S, TY=1066-884*S, px=x=>TX+x*S, py=y=>TY+y*S;
+tl.fromTo("#in-cam",{scale:1.2,x:0,y:0},{scale:S,x:TX,y:TY,duration:.72,ease:"power3.inOut"},0);
+tl.set(["#in-1","#in-2","#in-press"],{opacity:0},0);
+tl.set("#in-cam2w",{opacity:0},0);
+// two confirmations, both on strong cues
+tl.to("#in-1",{opacity:1,duration:.08},at(9.5));   // beat-locked: 9.47s (track 10.54)
+tl.to("#in-2",{opacity:1,duration:.08},at(10.56));  // beat-locked: 10.53s (track 11.60)
+tl.fromTo("#in-press",{opacity:0},{opacity:.35,duration:.07,yoyo:true,repeat:1,immediateRender:false},at(11.05));
+// pointer
+tl.fromTo("#in-cur",{x:1500,y:1120,opacity:1},{x:px(1310),y:py(512),duration:.62,ease:"power2.inOut"},at(8.78));
+tl.to("#in-cur",{x:px(1320),y:py(677),duration:.5,ease:"power2.inOut"},at(9.9));
+tl.to("#in-cur",{x:px(1300),y:py(855),duration:.4,ease:"power2.inOut"},at(10.62));
+[9.43,10.49,11.02].forEach(t=>{tl.to("#in-cur",{scale:.84,duration:.05,ease:"power1.in"},at(t));tl.to("#in-cur",{scale:1,duration:.14,ease:"power2.out"},at(t)+.06)});
+tl.to("#in-cur",{opacity:0,duration:.15},at(11.3));
+// captions are newspaper cuttings laid on the glass
+tl.fromTo("#in-c1",{x:-1040,rotation:-7},{x:0,rotation:-1.5,duration:.5,ease:"power4.out"},at(8.98));
+tl.to("#in-c1",{x:-1040,rotation:-5,duration:.3,ease:"power3.in"},at(11.24));
+// Prepare application: the document view takes over
+const D=1.75, dx=960-1137*D, dy=1092-884*D;
+tl.to("#in-cam",{scale:S*1.12,x:TX-(1280*S*.12),y:TY-(855*S*.12),duration:.34,ease:"power2.in"},at(11.24));
+tl.set("#in-cam2w",{opacity:1},at(11.56));tl.set("#in-cam",{opacity:0},at(11.56));
+tl.fromTo("#in-d",{scale:D*.9,x:960-1137*D*.9,y:dy+110},{scale:D*.985,x:960-1137*D*.985,y:dy+14,duration:.5,ease:"expo.out",immediateRender:false},at(11.56));
+tl.to("#in-d",{scale:D,x:dx,y:dy,duration:14.17-12.06,ease:"none"},at(12.06)); // beat-locked: 11.58s (track 12.65)
+tl.fromTo("#in-c2",{x:-860,rotation:5},{x:0,rotation:1.2,duration:.5,ease:"power4.out"},at(12.1));
+// beat-grid: letter at 12.63s
+tl.fromTo("#in-letter",{x:1180,y:1180,rotation:11},{x:990,y:196,rotation:3.2,duration:.62,ease:"power4.out"},at(12.5));
+tl.to("#in-c2",{x:-900,rotation:3,duration:.3,ease:"power3.in"},at(13.86));
+window.__timelines["inside"] = tl;
+})();
+</script>
+</template>
+</body>
+</html>
