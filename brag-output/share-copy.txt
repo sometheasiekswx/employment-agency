@@ -1,0 +1,2 @@
+1995: circle the ad in red pen. 2027: check every requirement, then draft the CV and letter. 2095: still have exactly what you sent.
+Agency is an open source job search tracker that runs on your own computer. Try the demo: https://employment-agency-demo.vercel.app/discover/

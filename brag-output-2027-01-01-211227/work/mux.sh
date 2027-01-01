@@ -1,0 +1,1 @@
+ffmpeg -v error -y -framerate 30 -i out/%04d.png -i draft.mp4 -map 0:v -map 1:a -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -vf "scale=out_color_matrix=bt709" -af "volume=5.8dB,alimiter=limit=0.84:attack=3:release=80:level=false" -c:a aac -b:a 256k -ar 48000 -t 22.6 -movflags +faststart ../brag.mp4

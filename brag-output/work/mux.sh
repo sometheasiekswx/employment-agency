@@ -1,0 +1,1 @@
+ffmpeg -v error -y -framerate 30 -i fr/%04d.png -i score.wav -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -color_primaries bt709 -color_trc bt709 -colorspace bt709 -vf "scale=out_color_matrix=bt709" -c:a aac -b:a 256k -t 23.3333 -movflags +faststart ../brag.mp4
